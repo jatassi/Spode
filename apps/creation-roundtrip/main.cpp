@@ -1,5 +1,5 @@
 // Checks that creation PNGs survive a round trip. Each PNG is decoded all the
-// way (image, hidden or chunk data, decompression, header) and encoded again
+// way (image, hidden or chunk data, decompression, header, model) and encoded again
 // from what was decoded, and the result is compared byte for byte with the
 // original. A PNG counts as a possible creation if it is 128x128 with 8-bit RGBA
 // pixels and no chunks but the ones the game writes; one of those that cannot
@@ -24,11 +24,13 @@
 #include <string_view>
 #include <vector>
 
+#include "spode/formats/adventure_model.hpp"
 #include "spode/formats/creation_data.hpp"
 #include "spode/formats/creation_png.hpp"
 #include "spode/formats/dbpf.hpp"
 #include "spode/formats/format_error.hpp"
 #include "spode/formats/png.hpp"
+#include "spode/formats/spore_model.hpp"
 
 namespace fs = std::filesystem;
 using namespace spode::formats;
@@ -42,7 +44,29 @@ struct Totals {
   std::uint64_t containers = 0, pngs = 0, other_pngs = 0, foreign_pngs = 0, no_creation = 0, creations = 0, identical = 0, failed = 0;
   std::uint64_t in_pixels = 0, in_chunk = 0, cut_off = 0;
   std::map<std::uint32_t, std::uint64_t> versions, types;
+  std::uint64_t xml_models = 0, blocks = 0, paints = 0, handles = 0, adventures = 0, properties = 0, package_resources = 0;
 };
+
+// Reads a creation's model into its fields and writes it again from them. An adventure's package is
+// read too, to check that it is one, but is written back as it was.
+Bytes rewrite_model(const CreationData& data, Totals& totals) {
+  if (data.header.key.type == kAdventureType) {
+    const AdventureModel model = read_adventure_model(data.model);
+    std::istringstream package(std::string(model.package.begin(), model.package.end()));
+    totals.package_resources += read_dbpf(package).entries.size();
+    ++totals.adventures;
+    totals.properties += model.properties.properties.size();
+    return write_adventure_model(model);
+  }
+  const SporeModel model = read_spore_model(data.model);
+  ++totals.xml_models;
+  totals.blocks += model.blocks.size();
+  for (const ModelBlock& block : model.blocks) {
+    totals.paints += block.paints.size();
+    totals.handles += block.handles.size();
+  }
+  return write_spore_model(model);
+}
 
 enum class Outcome { NotCreation, Ok };
 
@@ -92,7 +116,8 @@ Outcome check_png(const Bytes& file, Totals& totals) {
      : creation->storage == CreationStorage::Chunk ? totals.in_chunk : totals.cut_off);
   Creation rebuilt = *creation;
   if (creation->storage != CreationStorage::CutOff) {
-    const CreationData data = read_creation_data(creation->data);
+    CreationData data = read_creation_data(creation->data);
+    data.model = rewrite_model(data, totals);
     rebuilt.data = write_creation_data(data);  // a difference here shows in the PNG comparison below
     ++totals.versions[data.header.version];
     ++totals.types[data.header.key.type];
@@ -197,6 +222,10 @@ int main(int argc, char** argv) {
   for (const auto& [type, count] : totals.types) {
     std::cout << "type 0x" << std::hex << std::setw(8) << std::setfill('0') << type << std::dec << ": " << count << '\n';
   }
+  std::cout << "XML models: " << totals.xml_models << ", with " << totals.blocks << " blocks, " << totals.paints
+            << " paints and " << totals.handles << " handles\n"
+            << "adventure models: " << totals.adventures << ", with " << totals.properties << " properties and "
+            << totals.package_resources << " package resources\n";
   if (totals.creations == 0 && all_ok) {
     std::cout << "no creations found\n";
     return 2;

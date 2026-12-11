@@ -196,7 +196,9 @@ struct Writer {
   Writer& operator<<(std::string_view text) { return out += text, *this; }
   Writer& operator<<(std::uint32_t value) { return out += std::to_string(value), *this; }
   Writer& operator<<(const ModelNumber& value) {
-    if (!is_number(value.text)) throw std::invalid_argument("spore model: \"" + value.text + "\" is not a number in a known form");
+    if (!is_number(value.text)) {
+      throw std::invalid_argument("spore model: \"" + value.text.substr(0, 40) + "\" is not a number in a known form");
+    }
     return out += value.text, *this;
   }
   Writer& operator<<(const ModelVector& value) { return *this << value[0] << "," << value[1] << "," << value[2]; }
@@ -260,7 +262,7 @@ void write_block(Writer& w, const ModelBlock& block) {
 
 float ModelNumber::value() const {
   float value = 0;
-  if (!is_number(text)) throw std::invalid_argument("spore model: \"" + text + "\" is not a number in a known form");
+  if (!is_number(text)) throw std::invalid_argument("spore model: \"" + text.substr(0, 40) + "\" is not a number in a known form");
   std::from_chars(text.data(), text.data() + text.size(), value);
   return value;
 }

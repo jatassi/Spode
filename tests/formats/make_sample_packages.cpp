@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "spode/formats/adventure_model.hpp"
 #include "spode/formats/creation_data.hpp"
 #include "spode/formats/creation_png.hpp"
 #include "spode/formats/dbpf.hpp"
@@ -16,6 +17,7 @@
 #include "spode/formats/refpack.hpp"
 #include "spode/formats/shader_fragments.hpp"
 #include "spode/formats/shader_package.hpp"
+#include "spode/formats/spore_model.hpp"
 
 using namespace spode::formats;
 using Bytes = std::vector<std::uint8_t>;
@@ -105,9 +107,20 @@ int main(int argc, char** argv) {
   cut.pop_back();
   save("props-bad/a.package", build_props(cut));
 
-  // Packages for spode-creation-roundtrip. The good one holds a creation with its data hidden in the
-  // pixels, one with its data in a chunk, a PNG with no creation, a PNG of another size, and a resource
-  // that is not a PNG. The bad one's first creation has a header the reader does not accept.
+  // Packages for spode-creation-roundtrip. The good one holds a creation with an XML model and its data
+  // hidden in the pixels, an adventure with its data in a chunk, a PNG with no creation, a PNG of another
+  // size, and a resource that is not a PNG. The bad one's first creation has a header the reader does not
+  // accept, and the bad-model one's first creation has a model that is not the XML the game writes.
+  SporeModel xml_model;
+  xml_model.blocks.resize(1);
+  xml_model.blocks[0].paints.resize(2);
+  xml_model.blocks[0].handles.resize(3);
+  AdventureModel adventure;
+  Property flag;
+  flag.id = 7;
+  flag.values = std::vector<bool>{true};
+  adventure.properties.properties = {flag};
+  adventure.package = Bytes(good.begin(), good.end());  // the two-resource package from above
   Creation creation;
   creation.rgba.assign(kCreationSide * kCreationSide * 4, 0x80);
   CreationData data;
@@ -116,12 +129,17 @@ int main(int argc, char** argv) {
   data.header.name = "Sample";
   data.model = {'<', 'm', '/', '>'};
   creation.data = write_creation_data(data);
+  const Bytes bad_model = write_png(write_creation(creation));
+  data.model = write_spore_model(xml_model);
+  creation.data = write_creation_data(data);
   const Bytes in_pixels = write_png(write_creation(creation));
   creation.data[5 + 3] = '4';  // version 4
   const Bytes bad_header = write_png(write_creation(creation));
   creation.storage = CreationStorage::Chunk;
   data.header.version = 6;
   data.header.parent_id = 7;
+  data.header.key.type = kAdventureType;
+  data.model = write_adventure_model(adventure);
   creation.data = write_creation_data(data);
   const Bytes in_chunk = write_png(write_creation(creation));
   PngImage plain;
@@ -147,6 +165,7 @@ int main(int argc, char** argv) {
   save("creations-good/a.package", build_pngs(in_pixels));
   save("creations-good/loose.PNG", std::string(in_pixels.begin(), in_pixels.end()));
   save("creations-bad/a.package", build_pngs(bad_header));
+  save("creations-bad-model/a.package", build_pngs(bad_model));
   // A creation PNG damaged in its image data: it cannot be read, which the tool must report as a failure.
   Bytes damaged = in_pixels;
   damaged[damaged.size() - 20] ^= 1;

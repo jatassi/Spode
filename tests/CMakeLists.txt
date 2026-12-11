@@ -97,7 +97,7 @@ set_tests_properties(prop_roundtrip_garbage_report PROPERTIES FIXTURES_REQUIRED 
 # The creation round-trip tool, on packages and loose PNGs from the same helper.
 add_test(NAME creation_roundtrip_good COMMAND spode-creation-roundtrip ${sample_packages}/creations-good)
 set_tests_properties(creation_roundtrip_good PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
-  "^ok    a.package: 2 creations\nok    foreign.png: 0 creations\nok    loose.PNG: 1 creations\n\nfiles: 3, PNGs: 7\nnot creations: 2 not 128x128 RGBA PNGs, 1 with chunks the game does not write, 1 with no creation data\ncreations: 3, byte-identical after decode and re-encode: 3\n128x128 RGBA PNGs that failed to decode or to come back identical: 0\ndata hidden in the pixels: 2, in a chunk: 1, cut off .image only.: 0\nheader version 5: 2\nheader version 6: 1\ntype 0x00001234: 3\nRESULT: pass\n$")
+  "^ok    a.package: 2 creations\nok    foreign.png: 0 creations\nok    loose.PNG: 1 creations\n\nfiles: 3, PNGs: 7\nnot creations: 2 not 128x128 RGBA PNGs, 1 with chunks the game does not write, 1 with no creation data\ncreations: 3, byte-identical after decode and re-encode: 3\n128x128 RGBA PNGs that failed to decode or to come back identical: 0\ndata hidden in the pixels: 2, in a chunk: 1, cut off .image only.: 0\nheader version 5: 2\nheader version 6: 1\ntype 0x00001234: 2\ntype 0x366a930d: 1\nXML models: 2, with 2 blocks, 4 paints and 6 handles\nadventure models: 1, with 1 properties and 2 package resources\nRESULT: pass\n$")
 add_test(NAME creation_roundtrip_good_exit_code COMMAND spode-creation-roundtrip ${sample_packages}/creations-good/loose.PNG)
 set_tests_properties(creation_roundtrip_good_exit_code PROPERTIES FIXTURES_REQUIRED sample_packages)
 # Three ways to fail: a header the reader refuses, a PNG that cannot be read, and a creation that decodes
@@ -105,7 +105,9 @@ set_tests_properties(creation_roundtrip_good_exit_code PROPERTIES FIXTURES_REQUI
 set(creation_bad_report "^FAIL  a.package: 2 creations, 1 failed. first failure: instance 0xc0, creation data: only versions 5 and 6 are supported\n\nfiles: 1, PNGs: 5\n.*\ncreations: 2, byte-identical after decode and re-encode: 1\n128x128 RGBA PNGs that failed to decode or to come back identical: 1\n")
 set(creation_damaged_report "^FAIL  a.png: 1 creations, 1 failed. first failure: png: a chunk's checksum is wrong\n\nfiles: 1, PNGs: 1\n.*\ncreations: 0, byte-identical after decode and re-encode: 0\n128x128 RGBA PNGs that failed to decode or to come back identical: 1\n")
 set(creation_differ_report "^FAIL  a.png: 1 creations, 1 failed. first failure: the rewritten PNG differs\n\nfiles: 1, PNGs: 1\n.*\ncreations: 1, byte-identical after decode and re-encode: 0\n128x128 RGBA PNGs that failed to decode or to come back identical: 1\n")
-foreach(case bad damaged differ)
+# A fourth: a header the reader accepts, then a model that is not the XML the game writes.
+set(creation_bad-model_report "^FAIL  a.package: 2 creations, 1 failed. first failure: instance 0xc0, spore model: at byte 0, the text does not continue with \"<.xml version=\"1.0\" encoding=\"UTF-8\".><sporemodel>\"\n\nfiles: 1, PNGs: 5\n.*\ncreations: 2, byte-identical after decode and re-encode: 1\n128x128 RGBA PNGs that failed to decode or to come back identical: 1\n")
+foreach(case bad bad-model damaged differ)
   add_test(NAME creation_roundtrip_${case} COMMAND spode-creation-roundtrip ${sample_packages}/creations-${case})
   set_tests_properties(creation_roundtrip_${case} PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
   add_test(NAME creation_roundtrip_${case}_report COMMAND spode-creation-roundtrip ${sample_packages}/creations-${case})
