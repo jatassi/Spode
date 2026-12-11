@@ -43,5 +43,5 @@ WINEDLLOVERRIDES="d3d9=n" wine SporeApp.exe -w -r:1280x720
 ```
 
 Without the override Wine keeps using its own Direct3D, so the file can stay in place.
-The scripts that use it and the measurements arrive in the next T8 pull request, as
-`tools/oracle/wine/boot-headless.sh` and `docs/oracle/headless-framecap.md`.
+`tools/oracle/wine/boot-headless.sh` does this and also removes the display.
+Measurements are in [docs/oracle/headless-framecap.md](../../docs/oracle/headless-framecap.md).
