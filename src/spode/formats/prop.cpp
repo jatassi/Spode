@@ -183,7 +183,7 @@ PropValues read_values(Reader& in, const TypeInfo& type, std::size_t count) {
     // count before memory is set aside for it.
     const bool is_string = type.type == PropType::String8 || type.type == PropType::String16;
     if (count > in.left() / (is_string ? 4 : type.item_size)) {
-      throw FormatError("prop: an array declares more values than the file holds");
+      throw FormatError("prop: a property declares more values than the file holds");
     }
     values.reserve(count);
     for (std::size_t i = 0; i < count; ++i) {

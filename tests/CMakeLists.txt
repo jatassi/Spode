@@ -49,3 +49,18 @@ foreach(case trailing corrupt garbage)
   set_tests_properties(dbpf_roundtrip_${case}_report PROPERTIES FIXTURES_REQUIRED sample_packages
     PASS_REGULAR_EXPRESSION "FAIL  a.package: .*${report_${case}}.*RESULT: fail\n$")
 endforeach()
+
+# The PROP round-trip tool, on packages from the same helper.
+add_test(NAME prop_roundtrip_good COMMAND spode-prop-roundtrip ${sample_packages}/props-good)
+set_tests_properties(prop_roundtrip_good PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+  "^ok    a.package: 2 PROP files\n\npackages: 1, PROP files: 2, byte-identical after rewrite: 2\nproperties: 4\ntype 0x09: 0 single, 2 arrays holding 200 values\ntype 0x20: 2 single, 0 arrays holding 0 values\nflags 0x0000: 2 properties\nflags 0x001c: 2 properties\nRESULT: pass\n$")
+add_test(NAME prop_roundtrip_good_exit_code COMMAND spode-prop-roundtrip ${sample_packages}/props-good/a.package)
+set_tests_properties(prop_roundtrip_good_exit_code PROPERTIES FIXTURES_REQUIRED sample_packages)
+add_test(NAME prop_roundtrip_bad COMMAND spode-prop-roundtrip ${sample_packages}/props-bad)
+set_tests_properties(prop_roundtrip_bad PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
+add_test(NAME prop_roundtrip_bad_report COMMAND spode-prop-roundtrip ${sample_packages}/props-bad)
+set_tests_properties(prop_roundtrip_bad_report PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+  "^FAIL  a.package: 2 PROP files, 1 failed; first failure: instance 0xa0, prop: the file ends inside a property\n\npackages: 1, PROP files: 2, byte-identical after rewrite: 1\n.*RESULT: fail\n$")
+add_test(NAME prop_roundtrip_no_prop_files COMMAND spode-prop-roundtrip ${sample_packages}/good)
+set_tests_properties(prop_roundtrip_no_prop_files PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+  "no PROP files found\n$")
