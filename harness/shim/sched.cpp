@@ -1,6 +1,7 @@
 #include "sched.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <vector>
 
 namespace spode::sched {
@@ -31,11 +32,12 @@ struct Thread {
 };
 
 // One game thread runs at a time: the one that holds the token. The others sit in `park`. The
-// token holder alone touches the state below, except the clock, which has a lock.
+// token holder alone touches the state below, except the clock. The clock and the list of
+// threads change under g_lock; a Thread is never freed, so the watchdog can read one.
 bool g_cooperative = false, g_trace = false;
 void (*g_log)(const char*, ...) = nullptr;
 DWORD g_tls = TLS_OUT_OF_INDEXES;
-CRITICAL_SECTION g_clock_lock;
+CRITICAL_SECTION g_lock;
 std::uint64_t g_clock = 0;
 Thread* g_main = nullptr;
 std::vector<Thread*> g_threads;    // scheduled threads in creation order
@@ -47,9 +49,17 @@ std::uint64_t g_next_deadline = ~0ull;   // when the first sleep or time limit o
 LONG g_switches = 0, g_advances = 0, g_outside = 0, g_locks = 0, g_frames = 0;
 
 Thread* self() {
+    DWORD error = GetLastError();   // TlsGetValue clears it, and the calls this stands in for do not
     auto* me = static_cast<Thread*>(TlsGetValue(g_tls));
     if (!me) TlsSetValue(g_tls, me = new Thread);   // a thread the game did not start through the shim
+    SetLastError(error);
     return me;
+}
+void list(Thread* thread, bool add) {
+    EnterCriticalSection(&g_lock);
+    if (add) g_threads.push_back(thread);
+    else g_threads.erase(std::find(g_threads.begin(), g_threads.end(), thread));
+    LeaveCriticalSection(&g_lock);
 }
 bool scheduled(Thread* me) { return g_cooperative && me->scheduled; }
 
@@ -155,23 +165,30 @@ void set_limit(Wait& w, DWORD ms) {
     w.deadline = clock() + (ms ? std::uint64_t{ms} * 1'000'000 : kStep);
 }
 
-// Logs where a thread is: its instruction pointer and the code addresses on its stack.
+// Logs where a thread is: its instruction pointer and the code addresses on its stack. Nothing
+// is logged while the thread is stopped, because it may be the one holding the log.
 void where(DWORD id) {
     HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, id);
+    if (!thread) return;
     CONTEXT context{};
     context.ContextFlags = CONTEXT_CONTROL;
-    if (!thread || SuspendThread(thread) == DWORD(-1) || !GetThreadContext(thread, &context)) return;
-    g_log("    at %#lx, stack:", context.Eip);
+    std::uintptr_t found[24];
+    int count = 0;
+    bool stopped = SuspendThread(thread) != DWORD(-1), known = stopped && GetThreadContext(thread, &context);
     auto* stack = reinterpret_cast<const std::uintptr_t*>(context.Esp);
     MEMORY_BASIC_INFORMATION info;
-    for (int i = 0, found = 0; i < 2048 && found < 24; ++i) {
+    for (int i = 0; known && i < 2048 && count < 24; ++i) {
         if (IsBadReadPtr(stack + i, sizeof *stack)) break;
         if (stack[i] < 0x10000 || !VirtualQuery(reinterpret_cast<void*>(stack[i]), &info, sizeof info)) continue;
-        if (info.Type == MEM_IMAGE && (info.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) g_log(" %#zx", stack[i]), ++found;
+        if (info.Type == MEM_IMAGE && (info.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) found[count++] = stack[i];
     }
-    g_log("\n");
-    ResumeThread(thread);
+    if (stopped) ResumeThread(thread);
     CloseHandle(thread);
+    if (!known) return;
+    char line[400];
+    int length = std::snprintf(line, sizeof line, "    at %#lx, stack:", context.Eip);
+    for (int i = 0; i < count; ++i) length += std::snprintf(line + length, sizeof line - length, " %#zx", found[i]);
+    g_log("%s\n", line);
 }
 
 // Says where every thread is when no frame has ended for a while: a hang is otherwise silent.
@@ -182,8 +199,11 @@ DWORD WINAPI watchdog(void*) {
         quiet = now == last ? quiet + 1 : 0;
         last = now;
         if (quiet != 2 && (quiet == 0 || quiet % 12)) continue;
+        EnterCriticalSection(&g_lock);
+        std::vector<Thread*> threads = g_threads;
+        LeaveCriticalSection(&g_lock);
         g_log("no frame for %d s; clock %llu, progress %llu, switches %ld\n", quiet * 5, clock(), g_progress, g_switches);
-        for (const Thread* t : g_threads) {
+        for (const Thread* t : threads) {
             g_log("  thread %u id %lu %s%s handles %lu limit %lld ns\n", t->ordinal, t->id, t->suspended ? "suspended " : "",
                   name(t->wait.kind), t->wait.count, t->wait.timed ? static_cast<long long>(t->wait.deadline - clock()) : -1ll);
             where(t->id);
@@ -194,7 +214,7 @@ DWORD WINAPI watchdog(void*) {
 }  // namespace
 
 void start(bool cooperative, void (*log)(const char*, ...)) {
-    InitializeCriticalSection(&g_clock_lock);
+    InitializeCriticalSection(&g_lock);
     g_tls = TlsAlloc();
     g_cooperative = cooperative;
     g_log = log;
@@ -202,26 +222,26 @@ void start(bool cooperative, void (*log)(const char*, ...)) {
     g_main->scheduled = true;
     g_main->id = GetCurrentThreadId();
     g_main->wake = CreateEventA(nullptr, FALSE, FALSE, nullptr);
-    g_threads.push_back(g_main);
+    list(g_main, true);
     if (cooperative) CloseHandle(CreateThread(nullptr, 0, watchdog, nullptr, 0, nullptr));
 }
 
 std::uint64_t clock() {
-    EnterCriticalSection(&g_clock_lock);
+    EnterCriticalSection(&g_lock);
     std::uint64_t now = g_clock;
-    LeaveCriticalSection(&g_clock_lock);
+    LeaveCriticalSection(&g_lock);
     return now;
 }
 void move_clock(std::uint64_t to) {
-    EnterCriticalSection(&g_clock_lock);
+    EnterCriticalSection(&g_lock);
     g_clock = std::max(g_clock, to);
-    LeaveCriticalSection(&g_clock_lock);
+    LeaveCriticalSection(&g_lock);
 }
 std::uint64_t read_clock() {
     Thread* me = self();
-    EnterCriticalSection(&g_clock_lock);
+    EnterCriticalSection(&g_lock);
     std::uint64_t now = me == g_main ? g_clock += kStep : me->view = std::max(g_clock, me->view + kStep);
-    LeaveCriticalSection(&g_clock_lock);
+    LeaveCriticalSection(&g_lock);
     if (g_trace) g_log("  %u reads %llu\n", me->ordinal, now);
     if (me == g_main && now >= g_next_deadline) yield();
     return now;
@@ -232,7 +252,7 @@ DWORD sleep(DWORD ms, BOOL alertable, bool skip_real_sleep) {
     if (me == g_main) {
         if (ms != INFINITE) move_clock(clock() + std::uint64_t{ms} * 1'000'000);
         yield();
-        return skip_real_sleep && !alertable ? 0 : SleepEx(ms, alertable);
+        return skip_real_sleep && !alertable && ms != INFINITE ? 0 : SleepEx(ms, alertable);
     }
     if (!scheduled(me)) {
         if (ms != INFINITE) me->view += std::uint64_t{ms} * 1'000'000;
@@ -293,11 +313,13 @@ void* spawn(bool suspended) {
     thread->scheduled = true, thread->suspended = suspended;
     thread->wake = CreateEventA(nullptr, FALSE, FALSE, nullptr);
     thread->view = me->view;
-    g_threads.push_back(thread);
+    list(thread, true);
     return thread;
 }
 void created(void* thread, DWORD id) {
-    if (thread) static_cast<Thread*>(thread)->id = id;
+    if (!thread) return;
+    static_cast<Thread*>(thread)->id = id;
+    if (!id) list(static_cast<Thread*>(thread), false);   // it was not made after all
 }
 void resumed(HANDLE handle) {
     DWORD id = GetThreadId(handle);
@@ -314,7 +336,8 @@ void died() {
     Thread* me = self();
     if (!scheduled(me)) return;
     Thread* next = after(me);
-    g_threads.erase(std::find(g_threads.begin(), g_threads.end(), me));
+    while (next->suspended) next = after(next);   // not running yet, so it could not pass the token on
+    list(me, false);
     HANDLE handle;
     if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &handle, SYNCHRONIZE, FALSE, 0)) g_dying.push_back(handle);
     ++g_progress;

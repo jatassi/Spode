@@ -57,6 +57,11 @@ the tape; in replay mode it feeds the tape back. Measurements are in
   itself, so the two cannot be installed together as built.
 - Threads the game does not start itself, such as a library's, are not scheduled, and a lock
   or wait inside a library is not seen. Reads that finish later (overlapped) are not waited for.
+  While the game waits on something outside it, the clock follows real time for any thread
+  whose wait has a time limit, so such a stretch does not repeat exactly.
+- A thread is taken to end by returning from its routine. `ExitThread`, `_endthreadex`,
+  `TerminateThread`, `SuspendThread`, `WaitForSingleObjectEx` and the `MsgWaitFor...` calls are
+  not replaced; the game does not import them.
 - With its threads scheduled the game uses one processor, so loading takes longer.
 - DirectInput devices are not virtualized. Nothing on the tested route reads them.
 - Double clicks are taped as presses. Focus, resize and close events are not replayed. The two
@@ -88,6 +93,6 @@ Under Wine, add `dinput8=n,b` to `WINEDLLOVERRIDES`. `tools/oracle/wine/tape.sh`
 | `SPODE_SHIM_TICKS` | Record: stop after this many ticks. Without it, recording stops when a file named like the tape plus `.stop` appears. The shim then writes the tape and ends the game. |
 | `SPODE_SHIM_FAST` | `1` skips the sleeps the game's main thread asks for. |
 | `SPODE_SHIM_EXIT` | Replay: `1` ends the game when the tape ends. Otherwise the game keeps running on the last tick's `dt_ns`, with live input still dropped. |
-| `SPODE_SHIM_THREADS` | `free` leaves the game's threads to Windows, as before the scheduler. Runs then differ from each other. |
+| `SPODE_SHIM_THREADS` | `free` leaves the game's threads to Windows. Runs then differ from each other. The clock is still per thread. |
 | `SPODE_SHIM_TRACE` | `<first>-<last>`: for these ticks, log every clock read, every wait that ends and every window message. |
 | `SPODE_SHIM_SKIP` | Comma-separated function names to leave unhooked, for finding a hook that upsets the game. |

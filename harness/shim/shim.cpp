@@ -320,7 +320,8 @@ HANDLE WINAPI my_CreateThread(SECURITY_ATTRIBUTES* sa, SIZE_T stack, LPTHREAD_ST
     Start* start = note_thread(reinterpret_cast<void*>(routine), argument, flags, "CreateThread");
     DWORD made = 0;
     HANDLE handle = CreateThread(sa, stack, run_win32, start, flags, &made);
-    sched::created(start->thread, made);
+    sched::created(start->thread, handle ? made : 0);
+    if (!handle) delete start;
     if (id) *id = made;
     return handle;
 }
@@ -331,7 +332,8 @@ std::uintptr_t __cdecl my_beginthreadex(void* sa, unsigned stack, unsigned (__st
     Start* start = note_thread(reinterpret_cast<void*>(routine), argument, flags, "_beginthreadex");
     unsigned made = 0;
     std::uintptr_t handle = real_beginthreadex(sa, stack, run_crt, start, flags, &made);
-    sched::created(start->thread, made);
+    sched::created(start->thread, handle ? made : 0);
+    if (!handle) delete start;
     if (id) *id = made;
     return handle;
 }

@@ -23,8 +23,8 @@ void enter(CRITICAL_SECTION* section);
 void left(CRITICAL_SECTION* section);   // after the section was left
 void yield();   // main thread: lets every other thread run until none can go on
 
-// A new thread: `spawn` on the creating thread before it exists, `created` after, then `born`
-// first thing on the new thread and `died` last.
+// A new thread: `spawn` on the creating thread before it exists, `created` after with its id,
+// or 0 if it could not be made, then `born` first thing on the new thread and `died` last.
 void* spawn(bool suspended);
 void created(void* thread, DWORD id);
 void born(void* thread);
