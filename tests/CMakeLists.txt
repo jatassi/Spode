@@ -12,6 +12,11 @@ endforeach()
 add_test(NAME app_runs COMMAND spode --version)
 set_tests_properties(app_runs PROPERTIES PASS_REGULAR_EXPRESSION "^Spode ${PROJECT_VERSION}\n$")
 
+# Apart from the list above, which every new format changes, so that pull requests in flight do not collide on it.
+add_executable(spode_spui_test formats/spui_test.cpp)
+target_link_libraries(spode_spui_test PRIVATE spode_core spode_warnings)
+add_test(NAME spui COMMAND spode_spui_test)
+
 # Proves the pull request guard rejects EA files. It runs the guard from this
 # checkout against throwaway repositories; it does not replace the guard workflow.
 find_package(Python3 COMPONENTS Interpreter)
@@ -24,10 +29,21 @@ else()
   message(WARNING "Python 3 or git not found: the guard test is not registered")
 endif()
 
+# The creator work list's rules, on a hand-made graph (the real graph is private).
+if(Python3_FOUND)
+  add_test(NAME creator_list_rules
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/workgraph/test_creator_list.py
+                   ${PROJECT_SOURCE_DIR}/tools/workgraph/creator-list.py)
+endif()
+
 add_executable(spode_compare_buffer_test formats/compare_buffer_test.cpp)
 target_include_directories(spode_compare_buffer_test PRIVATE ${PROJECT_SOURCE_DIR}/apps/dbpf-roundtrip)
 target_link_libraries(spode_compare_buffer_test PRIVATE spode_warnings)
 add_test(NAME compare_buffer COMMAND spode_compare_buffer_test)
+
+add_executable(spode_rw4_test formats/rw4_test.cpp)
+target_link_libraries(spode_rw4_test PRIVATE spode_core spode_warnings)
+add_test(NAME rw4 COMMAND spode_rw4_test)
 
 # The round-trip tool, run on packages that a helper writes into the build tree.
 add_executable(spode_make_sample_packages formats/make_sample_packages.cpp)
