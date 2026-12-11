@@ -131,3 +131,48 @@ if(XVFB_RUN)
 else()
   message(WARNING "xvfb-run not found: the window test is not registered")
 endif()
+
+# The spode-spui tool, run on packages that a helper of its own writes into the build tree.
+add_executable(spode_make_sample_layouts formats/make_sample_layouts.cpp)
+target_link_libraries(spode_make_sample_layouts PRIVATE spode_core spode_warnings)
+set(sample_layouts ${CMAKE_CURRENT_BINARY_DIR}/sample-layouts)
+add_test(NAME spui_tool_samples COMMAND spode_make_sample_layouts ${sample_layouts})
+set_tests_properties(spui_tool_samples PROPERTIES FIXTURES_SETUP sample_layouts)
+# name, pass or fail, expected output, arguments. A "." stands for each semicolon in the reports:
+# a semicolon would split the expression into a list.
+function(spui_tool_test name outcome expected)
+  add_test(NAME spui_tool_${name}_report COMMAND spode-spui ${ARGN})
+  set_tests_properties(spui_tool_${name}_report PROPERTIES FIXTURES_REQUIRED sample_layouts
+    PASS_REGULAR_EXPRESSION "${expected}")
+  add_test(NAME spui_tool_${name}_exit_code COMMAND spode-spui ${ARGN})
+  set_tests_properties(spui_tool_${name}_exit_code PROPERTIES FIXTURES_REQUIRED sample_layouts)
+  if(outcome STREQUAL "fail")
+    set_tests_properties(spui_tool_${name}_exit_code PROPERTIES WILL_FAIL TRUE)
+  endif()
+endfunction()
+spui_tool_test(roundtrip_good pass
+  "^ok    a.package: 2 SPUI files\nok    nested/B.PACKAGE: 1 SPUI files\n\npackages: 2, SPUI files: 3, byte-identical after rewrite: 3\nimages: 0, atlases: 2, hit masks: 0\nobjects: 44, roots: 3, properties: 52\ntype 9: 40 properties\ntype 11: 2 properties\ntype 16: 2 properties\ntype 18: 2 properties\ntype 19: 4 properties\ntype 20: 2 properties\nstructure field 0x0000007a: 2 properties\nRESULT: pass\n$"
+  roundtrip ${sample_layouts}/good)
+spui_tool_test(roundtrip_one_package pass "^ok    a.package: 2 SPUI files\n\npackages: 1, SPUI files: 2, .*RESULT: pass\n$"
+  roundtrip ${sample_layouts}/good/a.package)
+spui_tool_test(roundtrip_bad fail
+  "^FAIL  a.package: 2 SPUI files, 1 failed. first failure: instance 0x000000b0, spui: the file ends early\n\npackages: 1, SPUI files: 2, byte-identical after rewrite: 1\nimages: 0, atlases: 1, .*RESULT: fail\n$"
+  roundtrip ${sample_layouts}/bad)
+spui_tool_test(roundtrip_none fail "^ok    a.package: 0 SPUI files\n.*\nno SPUI files found\n$"
+  roundtrip ${sample_layouts}/none)
+# A package that cannot be read is a failure, not an absence of SPUI files.
+spui_tool_test(roundtrip_garbage fail
+  "^FAIL  a.package: 0 SPUI files. dbpf: the file is too short for a header\n.*RESULT: fail\n$"
+  roundtrip ${sample_layouts}/garbage)
+spui_tool_test(dump_by_id pass
+  "^layout 0x000000b0 in group 0x40464200\nimages: 0, atlases: 1, hit masks: 0, objects: 2\natlas 0: instance 0x00000001, type 0x00000002, group 0x00000003\nroot object 1: class 0x000000c0\n  0x00000030 text = \"Root\"\n  0x00000033 reference =\n    object 0: class 0x000000c1\n      0x00000031 rect = .0, 0, 80, 60.\n      0x00000032 struct = .unknown field 0x0000007a.\n        struct 0:\n          0x00000001 float = 0.5\n      0x00000033 reference =\n        atlas 0\n$"
+  dump ${sample_layouts}/good/a.package 0xB0)
+spui_tool_test(dump_by_name pass
+  "^layout 0x[0-9a-f]+ in group 0x40464200\nimages: 0, atlases: 0, hit masks: 0, objects: 40\nroot object 0: class 0x00000000\n  0x00000034 uint32.4. = 0x00000007, 0x00000007, 0x00000007, 0x00000007\napart from the roots' trees: object 1: "
+  dump ${sample_layouts}/good/a.package samplelayout)
+spui_tool_test(dump_missing fail "^error: the package has no SPUI file with instance 0x000000b7\n$"
+  dump ${sample_layouts}/good/a.package 0xb7)
+spui_tool_test(dump_damaged fail "^error: spui: the file ends early\n$" dump ${sample_layouts}/bad/a.package 0xB0)
+spui_tool_test(dump_garbage fail "^error: dbpf: the file is too short for a header\n$"
+  dump ${sample_layouts}/garbage/a.package 0xB0)
+spui_tool_test(usage fail "^usage: spode-spui roundtrip " dump ${sample_layouts}/good/a.package)
