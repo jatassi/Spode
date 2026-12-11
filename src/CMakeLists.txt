@@ -5,6 +5,7 @@ add_library(spode_core STATIC
   spode/formats/png.cpp
   spode/formats/prop.cpp
   spode/formats/refpack.cpp
+  spode/formats/shader_package.cpp
   spode/formats/spui.cpp
   spode/formats/zlib_stream.cpp
   spode/version.cpp)
