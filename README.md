@@ -6,7 +6,7 @@ The original game executable and EA game data are not included in this repositor
 
 ## Build
 
-Needs CMake 3.25 or newer, Ninja and a C++20 compiler.
+Needs CMake 3.25 or newer, Ninja and a C++20 compiler. zlib is used from the system if it is installed, and downloaded and built otherwise.
 
 ```sh
 cmake --preset debug

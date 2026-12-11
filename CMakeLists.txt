@@ -16,6 +16,21 @@ else()
   target_compile_options(spode_warnings INTERFACE -Wall -Wextra -Wpedantic $<$<BOOL:${SPODE_WARNINGS_AS_ERRORS}>:-Werror>)
 endif()
 
+# zlib, for PNG image data and the creation data the game hides in PNGs. The
+# system's copy is used if there is one; otherwise the source is downloaded and
+# built with Spode.
+find_package(ZLIB)
+if(NOT ZLIB_FOUND)
+  include(FetchContent)
+  set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(zlib
+    URL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+    URL_HASH SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23)
+  FetchContent_MakeAvailable(zlib)
+  target_include_directories(zlibstatic INTERFACE ${zlib_SOURCE_DIR} ${zlib_BINARY_DIR})
+  add_library(ZLIB::ZLIB ALIAS zlibstatic)
+endif()
+
 add_subdirectory(src)
 add_subdirectory(apps/spode)
 add_subdirectory(apps/dbpf-roundtrip)
