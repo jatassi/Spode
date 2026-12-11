@@ -57,8 +57,9 @@ struct Golden {
 // Writes the one valid encoding of `golden` to `out`. Returns false and sets
 // `error` if the golden cannot be represented: a string over 65535 bytes, a
 // count or size over what its field holds, a tape that does not decode or has
-// another number of ticks, a tick whose state, call numbers, image size or
-// audio length break the format's rules. `out` is unspecified on failure.
+// another number of ticks, only one of sample_rate and channels being zero,
+// or a tick whose state, call numbers, image size or audio break the format's
+// rules (audio needs channels). `out` is unspecified on failure.
 bool encode(const Golden& golden, Bytes& out, std::string& error);
 
 // Reads a golden. Returns false and sets `error` on anything that is not the
