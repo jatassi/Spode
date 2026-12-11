@@ -28,10 +28,15 @@ MIN="" WORKERS="$(nproc)" MEMORY_MB=4096 OUT="$ROOT/build/mutation"
 TARGETS=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --min) MIN="${2:?--min needs a percentage}"; shift 2 ;;
-    --workers) WORKERS="${2:?--workers needs a number}"; shift 2 ;;
-    --memory) MEMORY_MB="${2:?--memory needs a number of megabytes}"; shift 2 ;;
-    --out) OUT="${2:?--out needs a directory}"; shift 2 ;;
+    --min|--workers|--memory|--out)
+      [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"
+      case "$1" in
+        --min) MIN="$2" ;;
+        --workers) WORKERS="$2" ;;
+        --memory) MEMORY_MB="$2" ;;
+        --out) OUT="$2" ;;
+      esac
+      shift 2 ;;
     -h|--help) sed -n '2,22s/^# \{0,1\}//p' "$0"; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) TARGETS+=("$1"); shift ;;
@@ -53,7 +58,7 @@ if [ -z "${MULL_PLUGIN:-}" ]; then
 fi
 [ -n "${MULL_PLUGIN:-}" ] || die "found no Mull plugin with a matching clang++; install mull and mull-<N>, or set MULL_PLUGIN and CXX"
 [ -e "$MULL_PLUGIN" ] || die "MULL_PLUGIN=$MULL_PLUGIN does not exist"
-: "${CXX:?set CXX to the clang++ that matches MULL_PLUGIN}"
+[ -n "${CXX:-}" ] || die "set CXX to the clang++ that matches MULL_PLUGIN"
 for tool in mull-runner cmake ninja python3 "$CXX"; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
@@ -76,7 +81,9 @@ for target in "${TARGETS[@]}"; do
     echo "includePaths:"
     for source in $sources; do echo "  - ^$ROOT/$source\$"; done
   } >"$config.new"
-  if ! cmp -s "$config.new" "$config"; then
+  if cmp -s "$config.new" "$config"; then
+    rm -f "$config.new"
+  else
     rm -rf "$dir/build"
     mv "$config.new" "$config"
   fi
@@ -120,22 +127,28 @@ KILLED = {1: "failed or crashed", 3: "timed out"}
 SURVIVED = {2: "survived"}
 counts = dict(sqlite3.connect(report).execute("SELECT execution_status, COUNT(*) FROM mutant GROUP BY 1"))
 unknown = sorted(set(counts) - set(KILLED) - set(SURVIVED))
-if unknown:
-    sys.exit(f"run.sh: {target}: the report has mutants with unexpected status codes {unknown}")
 total = sum(counts.values())
-if total == 0:
-    sys.exit(f"run.sh: {target}: Mull found no mutants; check the source patterns in targets.txt")
+problem = ""
+if unknown:
+    problem = f"the report has mutants with unexpected status codes {unknown}"
+elif total == 0:
+    problem = "Mull found no mutants; check the source patterns in targets.txt"
+if problem:
+    print(f"run.sh: {target}: {problem}", file=sys.stderr)
+    sys.exit(2)
 killed = sum(counts.get(code, 0) for code in KILLED)
 rate = 100 * killed / total
 parts = [f"{counts[code]} {name}" for code, name in (KILLED | SURVIVED).items() if counts.get(code)]
 print(f"{target}: kill rate {rate:.1f}% ({killed} of {total} mutants): {', '.join(parts)}")
 if minimum and rate < float(minimum):
     print(f"{target}: below the minimum of {minimum}%")
-    sys.exit(1)
+    sys.exit(3)
 PY
+  # 3 is a rate below --min. Anything else that is not 0, an uncaught Python error included,
+  # means no rate was measured.
   case $? in
     0) ;;
-    1) [ -n "$MIN" ] && status=1 || exit 2 ;;
+    3) status=1 ;;
     *) exit 2 ;;
   esac
   echo "   survivors are listed in $dir/report.txt"
