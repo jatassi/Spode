@@ -9,16 +9,21 @@
 //   data-ref    a data reference points at it (virtual tables, pointer tables, unwind tables)
 //   call-ref    a call points at it
 //   jump-ref    only unconditional jumps from other functions point at it (a tail call)
-//   boundary    nothing points at it, but it is 16-byte aligned, follows a return, a jump or
-//               padding, and Ghidra's pseudo-disassembler accepts it as a subroutine. The
-//               compiler aligns functions to 16 bytes; unreferenced code that is not aligned is
-//               nearly always the rest of a function that follows a call Ghidra took as
-//               non-returning, so it is left alone
+//   boundary    nothing points at it, but it is 16-byte aligned, the instruction before it
+//               does not fall through into it, and Ghidra's pseudo-disassembler accepts it as
+//               a subroutine. The compiler aligns functions to 16 bytes; unreferenced code that
+//               is not aligned is nearly always the rest of a function that follows a call
+//               Ghidra took as non-returning, so it is left alone. Aligned code after such a
+//               call is still taken, which can be wrong
 //
-// A start that a conditional jump, a jump table or a fall-through reaches is a piece of another
-// function and is left alone. Undefined bytes are only tried when something refers to them, or when they are
+// A data reference here means a pointer to the address: an instruction that reads or writes the
+// address is not evidence. A start that a conditional jump, a jump table or a fall-through
+// reaches is a piece of another function and is left alone, unless a call or a pointer also
+// reaches it. Undefined bytes are only tried when something refers to them, or when they are
 // 16-byte aligned, follow padding and pass the pseudo-disassembler. The pass repeats until it
-// creates nothing new, because each new function can add references.
+// creates nothing new, because each new function can add references. The totals line gives the
+// functions created over all passes and the skips of the last pass. A dry run counts every
+// candidate of one pass, so it counts starts that a real run would absorb into a new function.
 //@category Spode
 
 import java.io.PrintWriter;
@@ -54,7 +59,8 @@ public class DiscoverFunctions extends GhidraScript {
         Map<String, Integer> totals = new TreeMap<>();
         try (PrintWriter w = new PrintWriter(Files.newBufferedWriter(out, StandardCharsets.UTF_8))) {
             w.println("address\tevidence");
-            for (int pass = 1; pass <= 20; pass++) {
+            boolean settled = false;
+            for (int pass = 1; pass <= 20 && !settled; pass++) {
                 Map<String, Integer> counts = new TreeMap<>();
                 for (MemoryBlock block : currentProgram.getMemory().getBlocks()) {
                     if (block.isExecute() && block.isInitialized()) scan(block, dry, w, counts);
@@ -62,13 +68,18 @@ public class DiscoverFunctions extends GhidraScript {
                 println("pass " + pass + ": " + counts);
                 int created = 0;
                 for (Map.Entry<String, Integer> e : counts.entrySet()) {
-                    totals.merge(e.getKey(), e.getValue(), Integer::sum);
-                    if (!e.getKey().startsWith("skip") && !e.getKey().startsWith("failed")) created += e.getValue();
+                    boolean made = !e.getKey().startsWith("skip") && !e.getKey().startsWith("failed");
+                    if (made) created += e.getValue();
+                    if (made) totals.merge(e.getKey(), e.getValue(), Integer::sum);
+                    else totals.put(e.getKey(), e.getValue());   // skips: the last pass only
                 }
-                if (created == 0 || dry) break;
+                settled = created == 0 || dry;
             }
+            if (!settled) println("WARNING: still creating functions after 20 passes; run it again");
         }
-        println((dry ? "dry run " : "") + "totals: " + totals + " functions now: " + fm.getFunctionCount());
+        int functions = 0;
+        for (Function f : fm.getFunctions(true)) if (!f.isExternal()) functions++;
+        println((dry ? "dry run " : "") + "totals: " + totals + " functions now: " + functions);
     }
 
     private void scan(MemoryBlock block, boolean dry, PrintWriter w, Map<String, Integer> counts) throws Exception {
@@ -85,8 +96,9 @@ public class DiscoverFunctions extends GhidraScript {
                     Instruction before = ((Instruction) cu).getPrevious();
                     boolean fallsInto = before != null && before.getFallThrough() != null
                         && before.getFallThrough().equals(a);
-                    if (!fallsInto || !prevLoose) {
-                        String why = fallsInto ? "skip-fallthrough" : evidence(a, true);
+                    if (!fallsInto || !prevLoose || pointedAt(a)) {
+                        String why = evidence(a, true);
+                        if (fallsInto && !why.equals("call-ref") && !why.equals("data-ref")) why = "skip-fallthrough";
                         if (!why.startsWith("skip")) why = create(a, why, dry, w);
                         counts.merge(why, 1, Integer::sum);
                         if (!dry && fm.getFunctionContaining(a) != null) loose = false;
@@ -113,8 +125,18 @@ public class DiscoverFunctions extends GhidraScript {
         if (p == null || !block.contains(p)) return true;
         CodeUnit cu = listing.getCodeUnitContaining(p);
         if (cu instanceof Instruction || (cu instanceof Data && ((Data) cu).isDefined())) return true;
+        // After padding only an aligned address starts a run; 0xCC and 0x90 also occur inside data.
         byte b = block.getByte(p);
-        return b == (byte) 0xCC || b == (byte) 0x90;
+        return (b == (byte) 0xCC || b == (byte) 0x90) && a.getOffset() % 16 == 0;
+    }
+
+    /** True if a call or a pointer refers to a. */
+    private boolean pointedAt(Address a) {
+        for (Reference r : rm.getReferencesTo(a)) {
+            RefType t = r.getReferenceType();
+            if (t.isCall() || (t.isData() && !t.isRead() && !t.isWrite())) return true;
+        }
+        return false;
     }
 
     /** Why the code at a looks like a function start, or a "skip-..." reason. */
@@ -127,7 +149,7 @@ public class DiscoverFunctions extends GhidraScript {
                 if (t.isConditional() || fm.getFunctionContaining(r.getFromAddress()) == null) conditional = true;
                 else jump = true;
             }
-            else if (t.isData()) {
+            else if (t.isData() && !t.isRead() && !t.isWrite()) {
                 // A pointer stored inside an executable block is a jump-table entry, so its
                 // target is a switch case. A pointer operand of an instruction is not.
                 MemoryBlock from = currentProgram.getMemory().getBlock(r.getFromAddress());
@@ -136,7 +158,7 @@ public class DiscoverFunctions extends GhidraScript {
                 if (table) conditional = true; else data = true;
             }
         }
-        if (conditional) return "skip-conditional-jump";
+        if (conditional && !call) return "skip-conditional-jump";
         if (!pseudo.isValidSubroutine(a, true)) return "skip-not-valid-code";
         if (call) return "call-ref";
         if (data) return "data-ref";
@@ -144,11 +166,12 @@ public class DiscoverFunctions extends GhidraScript {
         if (isInstruction) {
             Instruction before = listing.getInstructionBefore(a);
             if (a.getOffset() % 16 != 0) return "skip-unaligned";
-            if (before == null || before.getFlowType().isTerminal() || before.getFlowType().isUnConditional()
+            if (before == null || before.getFallThrough() == null
                 || !before.getMaxAddress().next().equals(a)) return "boundary";
             return "skip-no-boundary";
         }
         Address p = a.previous();
+        if (p == null || !currentProgram.getMemory().contains(p)) return "skip-no-evidence";
         byte b = currentProgram.getMemory().getByte(p);
         if (a.getOffset() % 16 == 0 && (b == (byte) 0xCC || b == (byte) 0x90)) return "boundary";
         return "skip-no-evidence";

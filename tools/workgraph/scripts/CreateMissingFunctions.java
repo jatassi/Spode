@@ -4,7 +4,6 @@
 // ImportSporeSDK.java can apply the name and signature. Arg 1: SporeGhidra_<family>.xml.
 //@category Spode
 
-import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -32,10 +31,10 @@ public class CreateMissingFunctions extends GhidraScript {
         for (String line : lines) {
             Matcher m = FUNC.matcher(line);
             if (!m.find()) continue;
-            seen++;
             long off = Long.parseLong(m.group(1), 16);
             String name = m.group(2);
             if (!done.add(off)) continue;
+            seen++;
             Address addr = space.getAddress(off);
             if (!currentProgram.getMemory().contains(addr)) {
                 println("OUTSIDE  " + m.group(1) + " " + name);
