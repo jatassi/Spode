@@ -1,20 +1,17 @@
 #include "spode/formats/shader_package.hpp"
 
-#include <limits>
 #include <stdexcept>
 
 #include "spode/formats/smt_bytes.hpp"
 
 namespace spode::formats {
 
-void smt::put_size(Bytes& out, std::size_t size) {
-  if (size > std::numeric_limits<std::uint32_t>::max()) throw std::invalid_argument("smt: too long for a 32-bit length");
-  put_u32(out, static_cast<std::uint32_t>(size));
-}
-
 namespace {
 
 using smt::Bytes;
+using smt::get_uniform;
+using smt::kUniformSize;
+using smt::put_uniform;
 using smt::put_sized;
 using smt::put_size;
 using smt::put_u16;
@@ -23,25 +20,8 @@ using smt::put_u8;
 using smt::Reader;
 
 constexpr std::uint8_t kEndOfEntries = 0xFF;
-constexpr std::size_t kUniformSize = 12;
 constexpr std::size_t kSelectorSize = 25;
 
-ShaderUniform get_uniform(Reader& in) {
-  ShaderUniform u;
-  u.data_index = in.u16();
-  u.unknown = in.u16();
-  u.register_size = in.u16();
-  u.register_index = in.u16();
-  u.flags = in.u32();
-  return u;
-}
-void put_uniform(Bytes& out, const ShaderUniform& u) {
-  put_u16(out, u.data_index);
-  put_u16(out, u.unknown);
-  put_u16(out, u.register_size);
-  put_u16(out, u.register_index);
-  put_u32(out, u.flags);
-}
 std::vector<ShaderUniform> get_uniforms(Reader& in) {
   std::vector<ShaderUniform> uniforms(in.count(kUniformSize));
   for (ShaderUniform& u : uniforms) u = get_uniform(in);

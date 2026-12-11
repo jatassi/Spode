@@ -2,7 +2,7 @@ add_executable(spode_version_test version_test.cpp)
 target_link_libraries(spode_version_test PRIVATE spode_core spode_warnings)
 add_test(NAME version COMMAND spode_version_test "${PROJECT_VERSION}")
 
-foreach(name creation_data creation_png dbpf name_hash png prop refpack shader_package)
+foreach(name creation_data creation_png dbpf material_links name_hash png prop refpack shader_fragments shader_package)
   add_executable(spode_${name}_test formats/${name}_test.cpp)
   target_link_libraries(spode_${name}_test PRIVATE spode_core spode_warnings)
   add_test(NAME ${name} COMMAND spode_${name}_test)
