@@ -15,6 +15,7 @@ The reference reader and writer is `harness/tape/` (`spode::tape::encode` and
 
 ## Conventions
 
+- Fields are packed in the order listed, with no padding or alignment.
 - All integers are little-endian. `u8`, `u16`, `u32`, `u64` are unsigned;
   `i32` is two's complement.
 - `str` is a `u16` byte length followed by that many bytes, with no
@@ -55,8 +56,8 @@ A reader rejects any other magic, version or flags value.
 | config_count | `u32` | Number of config entries that follow. |
 | config | `config_count` × (`str` key, `str` value) | Game settings that differ from the defaults. |
 
-Config entries are sorted by key, comparing keys as unsigned bytes, and keys
-are unique. A reader rejects entries that are out of order or repeated.
+Config entries are sorted by key in lexicographic order of unsigned bytes (a
+key sorts before any longer key it is a prefix of), and keys are unique. A reader rejects entries that are out of order or repeated.
 
 The two digests are opaque to this format. How an install or a user-data
 snapshot is hashed, and which config keys exist, is defined by the oracle
@@ -100,8 +101,8 @@ reader rejects it.
 
 Every clock the game can read is derived from the virtual clock. Monotonic
 timers read it directly. Wall-clock time in nanoseconds since the Unix epoch
-is `start_unix_ms` × 1,000,000 plus the virtual clock, computed without
-overflow; a read through a coarser API rounds that value down to the API's
+is `start_unix_ms` × 1,000,000 plus the virtual clock, computed in arithmetic
+wide enough not to overflow (the result can exceed a `u64`); a read through a coarser API rounds that value down to the API's
 unit.
 
 A tape with no `TICK` records is valid.
@@ -139,7 +140,12 @@ be negative or beyond the window while the mouse is captured.
 - `CLOSE`: the user asked to close the window.
 
 One-byte booleans (`down`, `gained`) are `0` or `1`. A reader rejects other
-values, and out-of-range `action`, `button` and `codepoint` values.
+values, an `action` above `2`, a `button` above `4`, and a `codepoint` that is
+above `0x10FFFF` or in the surrogate range `0xD800` to `0xDFFF`.
+
+A reader checks only the rules stated in this document. Anything else, such as
+a zero width, an empty locale or a key release with no press before it, is a
+valid tape.
 
 A replayer synthesizes the game's input from these events only. The real
 keyboard, mouse and window are not consulted.
