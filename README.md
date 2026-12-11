@@ -22,6 +22,7 @@ Presets: `debug`, `release`, and `ci` (release with warnings as errors).
 | --- | --- |
 | `src/spode/` | The engine library, `spode_core` |
 | `apps/spode/` | The game executable |
+| `harness/tape/` | Reader and writer for input tapes ([format](docs/tape-format-v0.md)) |
 | `tests/` | Tests run by `ctest`, including a test that the guard rejects EA files |
 | `tools/guard/` | The pull request guard |
 
