@@ -173,6 +173,13 @@ void test_class_lookup() {
         spui_class_name(spui_find_class(0x039A721C)) == std::string("Outlined Text"));
   CHECK(spui_find_class(0) == -1 && spui_find_class(0x12345678) == -1);
   CHECK(spui_find_property(-1, 0xEEC1B001).name == nullptr);
+  // Where a class lists a property ID twice, the last use counts: in a text edit box this ID is the
+  // "BorderWidth" structure, not the plain "Borders" listed before it.
+  const SpuiPropertyName border = spui_find_property(spui_find_class(0x6F42B4F0), 0x0FF11732);
+  CHECK(border.name != nullptr && border.name == std::string("BorderWidth"));
+  CHECK(border.struct_class >= 0 && spui_find_property(border.struct_class, 1).name == std::string("Left"));
+  const SpuiPropertyName fill = spui_find_property(spui_find_class(0x0F0B8B73), 0xEEC1B006);
+  CHECK(fill.name != nullptr && fill.name == std::string("BackgroundColor"));
 }
 
 // Each object refers to the next. The dump must come back, with every object in it once.

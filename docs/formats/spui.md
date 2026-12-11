@@ -15,7 +15,7 @@ Everything is little-endian.
 | Atlases | The same. An atlas is an image that holds several pictures |
 | Hit masks | A byte (1), width, height, a count, and that many 16-bit values |
 | Class IDs | One 32-bit ID per object |
-| Blocks | Per object: mark `0x5FF5`, the object's index, a 16-bit property count whose top bit marks a root, then the properties |
+| Blocks | Per object: mark `0x5FF5`, the object's 16-bit index (counted as a reference counts, below), a 16-bit property count whose top bit marks a root, then the properties |
 | End | Mark `0x5FF5`, `0xFFFF`, mark `0x1C01C047` |
 
 A property is a 32-bit ID, a 16-bit type code, a 16-bit count and that many values. The file describes itself this far, so reading it needs no table of classes.

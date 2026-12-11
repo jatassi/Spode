@@ -1,5 +1,6 @@
 #include "spode/formats/spui_names.hpp"
 
+#include <cstddef>
 #include <iterator>
 
 namespace spode::formats {
@@ -37,7 +38,10 @@ const char* spui_class_name(int class_row) { return kClasses[class_row].name; }
 
 SpuiPropertyName spui_find_property(int class_row, std::uint32_t property_id) {
   for (; class_row >= 0; class_row = kClasses[class_row].base) {
-    for (const PropertyRow& property : kProperties) {
+    // A class can list an ID twice, an old use of it and the present one;
+    // SporeModder FX takes the last.
+    for (std::size_t row = std::size(kProperties); row-- > 0;) {
+      const PropertyRow& property = kProperties[row];
       if (property.class_row == class_row && property.id == property_id) return {property.name, property.struct_class};
     }
   }
