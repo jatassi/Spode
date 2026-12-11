@@ -56,10 +56,10 @@ class Game:
         return struct.unpack("<f", self.mem.read(4))[0]
 
     def singleton(self, key):
-        """The object a `mov eax, [x]; ret` getter returns, or 0 while there is none."""
+        """The object one of the game's static getters returns, or 0 while there is none."""
         self.mem.seek(self.static(key))
         code = self.mem.read(5)
-        if code[0] != self.a["GAMEMODE_GET_OPCODE"]:
+        if code[0] != self.a.get("GETTER_OPCODE", self.a["GAMEMODE_GET_OPCODE"]):
             return 0
         return self.u32(struct.unpack("<I", code[1:5])[0])   # the loader already relocated it
 

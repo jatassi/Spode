@@ -1,8 +1,9 @@
 # T9: Oracle throughput under Wine
 
-**Result: with rendering off, a fixed time step and no frame cap, one copy of the original game
-runs the cell stage at about 675 ticks per second, which is 10.8 times real time. With rendering on
-it runs at 17 to 30 ticks per second, which is slower than real time.** Eight copies side by side
+**Result: with rendering off, a fixed 16 ms time step and no frame cap, one copy of the original
+game ran the playable cell stage at 675 ticks per second, which is 10.8 times real time (one
+reading of 10 seconds). With rendering on it ran at 17 to 30 ticks per second, which at the same
+fixed step is 0.3 to 0.5 times real time.** Eight copies side by side
 gave about 5.8 times the throughput of one. Measured on the operator's PC (32 hardware threads) on
 2026-12-11, in the setup that [wine-wsl2-boot.md](wine-wsl2-boot.md) and
 [headless-framecap.md](headless-framecap.md) describe. The cloud was not measured; see the end.
@@ -34,14 +35,16 @@ Each cell is one run unless it gives a range.
 
 | Scene | Rendering on, capped or not | Rendering off, capped | Rendering off, cap lifted | Speed with cap lifted |
 | --- | ---: | ---: | ---: | ---: |
-| Main menu | 34 | 62 | 1,248 to 1,271 | 20 times |
+| Main menu | 34 | 62 | 1,202 to 1,271 (three runs) | 19 to 20 times |
 | Creature creator | 55 | 62 (T8's frame rate) | 831 to 844 | 13 times |
 | Cell stage, a tutorial message on screen | not measured | 62 | 1,400 to 1,556 (two runs) | 22 to 25 times |
 | Cell stage, playable | 17 to 30 (three runs) | 62 | 675 | 10.8 times |
 
 - "Rendering on" is Wine's own Direct3D on the GPU under Xvfb. Lifting the cap changes nothing
   there (the readings moved by less than 1 tick per second), because the game is already below it.
-  Rendered runs are at 0.3 to 0.9 times real time.
+  At the 16 ms fixed step rendered runs are at 0.3 to 0.9 times real time. With wall-clock steps
+  a rendered run keeps real time and just takes fewer, longer ticks; a recording oracle needs the
+  fixed step, so the fixed-step figure is the one that counts.
 - "Rendering off" is the null Direct3D 9 from T8. The menu row ran with no display at all; the
   creator and the cell stage ran under Xvfb, because the clicks that reach them need an X server.
 - The playable cell stage is much slower than the same stage with a tutorial message up, so the
@@ -60,7 +63,7 @@ A run is: start the game, reach the scene, play for some game time, stop.
 | Stopping the game with `wineserver -k` | under 0.1 s |
 
 The scripted route to the cell stage is nearly all fixed waits that were sized for rendered runs:
-about 90 of its 105 seconds are `sleep`. It is the same with rendering off, so it is a property of
+about 100 of its 105 seconds are `sleep`. It is the same with rendering off, so it is a property of
 the script and not of the game.
 
 For a run of 10 game minutes in the cell stage (37,500 ticks of 16 ms):
@@ -68,10 +71,11 @@ For a run of 10 game minutes in the cell stage (37,500 ticks of 16 ms):
 | Setup | Boot | Play | Runs per hour, one copy |
 | --- | ---: | ---: | ---: |
 | Rendering on (at 21 ticks per second) | 105 s | 1,786 s | 1.9 |
-| Rendering off, cap lifted, today's script | 105 s | 56 s | 22 |
+| Rendering off, cap lifted (at 675), today's script | 105 s | 56 s | 22 |
 | Rendering off, cap lifted, if the boot were 20 s | 20 s | 56 s | 47 (estimate, not measured) |
 
-With rendering off the boot is two thirds of the run. Waiting on game state in place of fixed
+The play times rest on single short readings of the tick rate, so treat the table as a first
+estimate. With rendering off the boot is two thirds of the run. Waiting on game state in place of fixed
 sleeps is the cheapest gain, and it belongs to the session executor in T12.
 
 ## Several copies at once
@@ -100,7 +104,8 @@ one-off script; there is no parallel runner in the repository yet.
 
 - A headless Wine oracle on this PC is fast enough to record gameplay at about ten times real
   time per copy, and several times that with copies side by side.
-- A rendered oracle is slower than real time and is only useful for looking at a run.
+- A rendered oracle at the same fixed step is slower than real time and is only useful for
+  looking at a run.
 - The numbers are for one early stage. They say nothing yet about whether a fast run computes the
   same thing as a slow one. That is T12 (fixed step, seeds, input) and the gates after it.
 
@@ -120,9 +125,10 @@ one-off script; there is no parallel runner in the repository yet.
 
 ## The cloud
 
-Not measured here. T7 measured about 12 frames per second in the creator and 4 on the menu with
-rendering on, in a 4-core container; by the result above those are also ticks per second, so 0.2
-and 0.06 times real time. Rendering off has not been tried in the cloud. To measure it there:
+Not measured here, so the issue stays open for it. T7 measured about 12 frames per second in the
+creator and 4 on the menu with rendering on, in a 4-core container. By the result above those are
+also ticks per second. T7 ran with wall-clock steps; at a 16 ms fixed step those rates would be
+0.2 and 0.06 times real time. Rendering off has not been tried in the cloud. To measure it there:
 
 ```sh
 harness/nulld3d9/build.sh /opt/spore/SporebinEP1          # needs g++-mingw-w64-i686
