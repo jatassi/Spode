@@ -10,15 +10,19 @@ seeds a few times and prints how many the rules find again.
 A lead is a call, a held function address, or a loaded table (which leads to every function in
 the table). A function becomes creator code by one of these, repeated until nothing changes:
 
-  seed    Its Spore-ModAPI name is in the Editors, Palettes or Skinner namespace, or has no
-          other namespace and contains one of the words in WORDS.
-  loader  It loads a creator table, as a constructor does. A table is a creator table when it
-          holds more seeds than other named functions (longer than STUB bytes; a seed that sits
-          in more than SHARED tables does not count), or when only creator code loads it and it
-          holds no other named function.
-  only    Every lead to it comes from creator code, at least one does, and nothing without an
-          owner leads to it (data outside the tables, an exception-handling piece, code outside
-          a function).
+  seed    Its Spore-ModAPI name starts with one of NAMESPACES, or has no namespace, contains
+          one of the words in WORDS and none of NOT_WORDS.
+  loader  It loads a creator table, as a constructor does, and is neither library code nor a
+          function with another name longer than STUB bytes. A table is a creator table when
+          it holds more seeds than other named functions (longer than STUB bytes; a seed that
+          sits in more than SHARED tables does not count), whoever loads it. It is one too when
+          only creator code loads it, it holds no other named function longer than STUB bytes
+          and nothing without an owner refers to it.
+  only    Every call to it and every use of its address comes from creator code, every table
+          that holds it is a creator table, there is at least one such lead, and nothing
+          without an owner leads to it (data outside the tables, an exception-handling piece,
+          code outside a function). It is neither library code nor a function with another
+          name longer than STUB bytes.
   span    It lies between two creator functions with at most --gap functions between them, none
           of them library code or a function with another name longer than STUB bytes. The
           linker keeps an object file's functions together. Functions found by `only` do not
@@ -223,10 +227,19 @@ def read(database, exe_path):
     return Graph(size, names, library, leads, loads, tables, unowned)
 
 
+def unit_needs(g, unit):
+    """Returns {(unit, unit it needs): [leads, 1 if the needed unit has the later number]}."""
+    between = collections.Counter(
+        (unit[a], unit[b]) for a in unit for b in g.out(a) if b in unit and unit[b] != unit[a])
+    return {(u, v): [n, int(v > u)] for (u, v), n in between.items()}
+
+
 def holdout(g, seeds, gap, trials=4):
     """Hides half of the seeds and reports how many come back, and how many other names do."""
     named = {a for a in g.names if g.size.get(a, 0) > STUB}
     rng = random.Random(1)
+    if not seeds & named:
+        raise SystemExit("no seeds")
     for limit in sorted({0, 8, 16, gap, 64, 128}):
         found = hidden = others = 0
         for _ in range(trials):
@@ -285,10 +298,9 @@ def main():
                  sum(size), avg(creator_place)
           from functions where creator is not null group by 1;""")
     db.executemany("insert into creator_tables values (?, ?)", sorted(tables.items()))
-    between = collections.Counter(
-        (unit[a], unit[b]) for a in depth for b in g.out(a) if b in unit and unit[b] != unit[a])
+    between = unit_needs(g, unit)
     db.executemany("insert into creator_unit_needs values (?, ?, ?, ?)",
-                   [(u, v, n, int(v > u)) for (u, v), n in sorted(between.items())])
+                   [(u, v, n, against) for (u, v), (n, against) in sorted(between.items())])
     db.commit()
 
     by = collections.Counter(own.values())
@@ -300,9 +312,9 @@ def main():
     into = collections.Counter(g.library[b] for a in depth for b in g.out(a) if b in g.library)
     print("leads into libraries: " + " ".join(f"{k}={v}" for k, v in sorted(into.items())))
     cycles = collections.Counter(place.values())
-    against = sum(n for (u, v), n in between.items() if v > u)
+    against = sum(n for n, against in between.values() if against)
     print(f"order: places={len(cycles)} at-place-0={cycles[0]} units={len(set(unit.values()))}"
-          f" unit-leads={sum(between.values())} against-order={against}")
+          f" unit-leads={sum(n for n, _ in between.values())} against-order={against}")
 
 
 if __name__ == "__main__":

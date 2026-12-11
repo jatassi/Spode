@@ -74,4 +74,73 @@ assert len({unit[a] for a in (NAMED_GAP[0], NAMED_GAP[2], WIDE_GAP[0], WIDE_GAP[
 assert sorted(set(unit.values())) == list(range(8)), sorted(set(unit.values()))
 mean = lambda number: sum(place[a] for a in unit if unit[a] == number) / list(unit.values()).count(number)
 assert [mean(n) for n in range(8)] == sorted(mean(n) for n in range(8))
+
+# The distance is from the end of one function to the start of the next, and --run is allowed.
+assert len(set(tool.units(graph, {0x1000: 0, 0x1040: 0}, run=32).values())) == 1
+assert len(set(tool.units(graph, {0x1000: 0, 0x1040: 0}, run=31).values())) == 2
+
+# SEED_A's unit needs PRIVATE's and SHARED's units, which come earlier: with the order.
+needs_of = tool.unit_needs(graph, unit)
+assert needs_of[unit[SEED_A], unit[PRIVATE]] == [1, 0], needs_of
+assert needs_of[unit[SEED_A], unit[SHARED]] == [1, 0], needs_of
+# Numbered the other way round, the same lead goes against the order.
+flipped = {a: 7 - n for a, n in unit.items()}
+assert tool.unit_needs(graph, flipped)[flipped[SEED_A], flipped[PRIVATE]] == [1, 1]
+assert (unit[SHARED], unit[SHARED]) not in needs_of           # inside a unit is not a need
+
+
+def tables_case(names, tables, loads=(), leads=(), library=(), unowned=(), sizes=()):
+    """Functions 1..9 of 32 bytes, 0x1000 apart so that the span rule stays out of it."""
+    size = {n * 0x1000: 32 for n in range(1, 10)}
+    size.update(sizes)
+    g = tool.Graph(size, names, dict(library), dict(leads), dict(loads), tables, set(unowned))
+    return tool.creator_code(g, {a for a, name in names.items() if tool.is_seed(name)}, gap=0)
+
+
+A, B, C, D, E = 0x1000, 0x2000, 0x3000, 0x4000, 0x5000
+T, U = 0x9000, 0x9100
+seed_names = {A: "Editors::X::A", B: "UI::EditorNamePanel::B"}
+assert tool.is_seed("cSkinPainter__ctor") and tool.is_seed("SkinpaintParticleDescription__ctor")
+assert tool.is_seed("cSkinnerTexturePainter__ctor") and tool.is_seed("_ZN11PaletteItemC2Ev")
+assert tool.is_seed("UI::EditorNamePanel::B") and not tool.is_seed("UI::SpaceGameUI::SetActivePalette")
+
+# A table with as many other names as seeds is not a creator table; one more seed makes it one.
+own, found = tables_case({A: "Editors::X::A", C: "App::Y::C"}, {T: {A, C, D}})
+assert found == {} and D not in own
+own, found = tables_case({**seed_names, C: "App::Y::C"}, {T: {A, B, C, D}})
+assert found == {T: "seeds"} and own[D] == "only" and C not in own
+# Another name of at most STUB bytes does not count against the table.
+own, found = tables_case({A: "Editors::X::A", C: "App::Y::C"}, {T: {A, C, D}}, sizes={C: 16})
+assert found == {T: "seeds"} and own[D] == "only"
+# A seed of at most STUB bytes, or one that sits in more than SHARED tables, does not count for it.
+assert tables_case({A: "Editors::X::A"}, {T: {A, D}}, sizes={A: 16})[1] == {}
+many = {T + 16 * n: {A, D} for n in range(tool.SHARED + 1)}
+assert tables_case({A: "Editors::X::A"}, many)[1] == {}
+assert len(tables_case({A: "Editors::X::A"}, dict(list(many.items())[:tool.SHARED]))[1]) == tool.SHARED
+
+# A table that only creator code loads is a creator table, and its functions are creator code.
+own, found = tables_case({A: "Editors::X::A"}, {U: {D}}, loads={A: {U}})
+assert found == {U: "loaded"} and own[D] == "only"
+# Not when something else loads it too, when it holds another name, or when data refers to it.
+assert tables_case({A: "Editors::X::A"}, {U: {D}}, loads={A: {U}, E: {U}})[1] == {}
+assert tables_case({A: "Editors::X::A", D: "App::Y::D"}, {U: {D}}, loads={A: {U}})[1] == {}
+assert tables_case({A: "Editors::X::A"}, {U: {D}}, loads={A: {U}}, unowned={U})[1] == {}
+# A function in a creator table and in another table is not the creator's alone.
+own, found = tables_case(seed_names, {T: {A, B, D}, U: {D}})
+assert found == {T: "seeds"} and D not in own
+# Library code and functions with another name do not become loaders or `only`.
+own, _ = tables_case({**seed_names, C: "App::Y::C"}, {T: {A, B}}, loads={C: {T}, D: {T}, E: {T}},
+                     leads={A: {0x6000, 0x7000}}, library={D: "zlib", 0x6000: "zlib"})
+assert own == {A: "seed", B: "seed", E: "loader", 0x7000: "only"}, own
+
+# A function found by `only` does not bound a gap; library code in a gap refuses it.
+near = {0x100: 32, 0x140: 32, 0x180: 32}
+far = tool.Graph({**near, A: 32}, {A: "Editors::X::A", 0x100: "Editors::X::Near"}, {}, {A: {0x180}},
+                 {}, {}, set())
+own, _ = tool.creator_code(far, {A, 0x100}, gap=1)
+assert own[0x180] == "only" and 0x140 not in own
+gap = lambda **more: tool.creator_code(tool.Graph(
+    near, {0x100: "Editors::X::A", 0x180: "Editors::X::B"}, more.get("library", {}), {}, {}, {}, set()),
+    {0x100, 0x180}, gap=1)[0]
+assert gap()[0x140] == "span" and 0x140 not in gap(library={0x140: "zlib"})
 print("creator-list rules: ok")
