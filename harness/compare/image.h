@@ -16,7 +16,8 @@ struct ImageOptions {
     // How many pixels cover one degree of the viewer's sight. The default is
     // FLIP's own: a 3840-pixel, 0.7 m wide screen seen from 0.7 m. A lower
     // number means a closer viewer, who sees small differences more. Must be
-    // from 4 to 1000: below that the filters are narrower than a pixel.
+    // from 4 to 1000: below that the filters are narrower than a pixel, and
+    // above it they are wider than any frame.
     double pixels_per_degree = 67.020643;
     // Side of the square tiles used for ImageScore::worst_tile, in pixels.
     std::uint32_t tile = 16;

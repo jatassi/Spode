@@ -60,6 +60,10 @@ void test_dxt1() {
   // 0x8410 is red 16 of 31, green 32 of 63, blue 16 of 31.
   const RgbaImage gray = decode_raster(raster(kRasterDxt1, 4, 4), Bytes{0x10, 0x84, 0x00, 0x00, 0, 0, 0, 0});
   CHECK(at(gray, 2, 2) == 0x848284FF);
+
+  // Equal end colors are the three-color mode: entry 3 is transparent.
+  const RgbaImage equal = decode_raster(raster(kRasterDxt1, 4, 4), Bytes{0x00, 0xF8, 0x00, 0xF8, 0xE4, 0, 0, 0});
+  CHECK(at(equal, 2, 0) == 0xFF0000FF && at(equal, 3, 0) == 0x00000000);
 }
 
 void test_blocks_and_sides() {
@@ -123,6 +127,12 @@ void test_dxt5() {
   const RgbaImage b = decode_raster(raster(kRasterDxt5, 4, 4), six);
   const std::uint8_t expected_six[] = {0, 255, 51, 102, 153, 204, 0, 255};
   for (std::uint32_t i = 0; i < 16; ++i) CHECK((at(b, i % 4, i / 4) & 0xFF) == expected_six[i % 8]);
+
+  // Equal end alphas are that second mode too: entries 6 and 7 are 0 and 255.
+  six[0] = six[1] = 100;
+  const RgbaImage c = decode_raster(raster(kRasterDxt5, 4, 4), six);
+  const std::uint8_t expected_equal[] = {100, 100, 100, 100, 100, 100, 0, 255};
+  for (std::uint32_t i = 0; i < 16; ++i) CHECK((at(c, i % 4, i / 4) & 0xFF) == expected_equal[i % 8]);
 }
 
 void test_plain_formats() {
