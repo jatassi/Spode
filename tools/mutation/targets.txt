@@ -1,0 +1,5 @@
+# Mutation targets for run.sh, one per line:
+#   name   test program (a CMake target)   source files to mutate
+# The source files are regular expressions on paths under the repository root; give one or more.
+refpack  spode_refpack_test  src/spode/formats/refpack\.(cpp|hpp)
+prop     spode_prop_test     src/spode/formats/prop\.(cpp|hpp)
