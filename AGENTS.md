@@ -19,7 +19,7 @@ Spode is an open-source reimplementation of Spore (2008). This repository is **p
 
 ## Review
 
-- Every PR is reviewed before merge by a different agent with fresh context: a new session that did not write the code and reads only the issue, the diff and this file.
+- Every PR is reviewed before merge by a different agent with fresh context: a subagent you start, or a new session, that did not write the code and is given only the issue, the diff and this file. Do not pass it your own reasoning or conclusions.
 - The reviewer posts a PR comment starting `Fresh-context review: approve` or `Fresh-context review: changes requested`, with reasons. Merge only after an approve on the latest commit.
 - Reviewers check behavior against the issue's "Done when", not just style. Reject invented logic, guessed types and tests that assert nothing.
 
