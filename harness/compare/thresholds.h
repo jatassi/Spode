@@ -28,8 +28,10 @@ struct Thresholds {
 
 // Reads the text of a thresholds file. Returns false and sets `error` (with
 // the line number where there is one) on an unknown, repeated or missing
-// key, a value that is not a plain number, an option the comparisons would
-// refuse, or a `_max` outside 0 to 1.
+// key, a value that is not a number (a decimal or exponent form for real
+// values, digits only for tile, window and hop), an option the comparisons
+// would refuse, or a `_max` outside 0 to 1. `out` starts from the defaults
+// on every call, so nothing is left over from an earlier read.
 bool parse_thresholds(std::string_view text, Thresholds& out, std::string& error);
 
 // Whether a score is within the thresholds. A score that is not a number
