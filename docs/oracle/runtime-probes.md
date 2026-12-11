@@ -36,7 +36,7 @@ thread's start address:
 | Started in | Count | What they are |
 | --- | ---: | --- |
 | `SporeApp.exe` | 1 | The main thread. It had used 4.8 s of processor time, ten times more than any other. |
-| `MSVCR90.dll` | 10, then 9 | Threads the game creates through the C run-time. All share one start address, the run-time's thread start routine, so the probe cannot tell them apart by function. Two had used about 0.4 s; the rest were idle. |
+| `MSVCR90.dll` | 10, then 9 | Threads the game creates through the C run-time. All share one start address, the run-time's thread start routine, so the probe cannot tell them apart by function. Three had used between 0.1 and 0.5 s; the rest were idle. |
 | `DSOUND.dll` | 3 | DirectSound's own threads |
 | `d3d9.dll` | 1 | Direct3D |
 | `nvd3dum.dll` | 1 | The graphics driver |
