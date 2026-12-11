@@ -2,6 +2,12 @@ add_executable(spode_version_test version_test.cpp)
 target_link_libraries(spode_version_test PRIVATE spode_core spode_warnings)
 add_test(NAME version COMMAND spode_version_test "${PROJECT_VERSION}")
 
+foreach(name name_hash refpack)
+  add_executable(spode_${name}_test formats/${name}_test.cpp)
+  target_link_libraries(spode_${name}_test PRIVATE spode_core spode_warnings)
+  add_test(NAME ${name} COMMAND spode_${name}_test)
+endforeach()
+
 add_test(NAME app_runs COMMAND spode)
 set_tests_properties(app_runs PROPERTIES PASS_REGULAR_EXPRESSION "^Spode ${PROJECT_VERSION}\n$")
 
