@@ -40,6 +40,7 @@ add_subdirectory(apps/spode)
 add_subdirectory(apps/rw4-roundtrip)
 add_subdirectory(apps/dbpf-roundtrip)
 add_subdirectory(apps/prop-roundtrip)
+add_subdirectory(apps/spui)
 add_subdirectory(apps/creation-roundtrip)
 
 include(CTest)
