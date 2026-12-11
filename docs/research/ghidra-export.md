@@ -3,7 +3,8 @@
 **Result: one command rebuilds a Ghidra project from the game executable and exports 94,051
 functions, their call graph and every table of function pointers into a private SQLite file.**
 Of those, 89,688 are ordinary functions and 4,363 are pieces the compiler emits for C++ exception
-handling. spore-decomp counts about 90,500 functions, so our copy agrees to within 1%. Built on the
+handling. spore-decomp counts about 90,500 functions, so the count of ordinary functions agrees to
+within 1%. Built on the
 operator's PC on 2026-12-11 with Ghidra 12.1.3 from the GOG `SporeApp.exe` 3.1.0.29.
 
 The database is derived from the game, so it is private. It is the release asset
@@ -75,12 +76,15 @@ What the pass leaves alone, and why:
 - **Pointer tables stand in for virtual tables.** Without type information a virtual table is
   just a run of function pointers. 4,489 tables are loaded by an instruction, as a constructor
   does with a virtual table (39,709 slots); 5,862 are referenced only from data or not at all
-  (42,784 slots). 52,040 distinct functions sit in some table.
+  (42,784 slots); one more is the table of `type_info`. 52,040 distinct functions sit in some
+  table. The data-only count includes one-slot runs that are really the handler pointers inside
+  exception-handling records, so it overstates the number of real tables.
 - **Exception-handling pieces are marked.** 1,013 handler stubs, 3,339 unwind funclets and 11
   catch blocks, found from the compiler's function-info records. They are not source functions;
   filter on `kind = 'function'` to leave them out.
 - **The call graph is static.** 50,977 functions make at least one direct call. Calls through
-  virtual tables have no static target and are not edges. 1,674 call sites sit in code outside any
+  virtual tables have no static target and are not edges, and neither are tail calls (a jump to
+  another function). 1,674 call sites sit in code outside any
   function.
 - **5,310 ordinary functions have no direct caller and are in no table.** They are reached some
   other way (a pointer in a structure, a pointer passed as an argument), or are misfound.

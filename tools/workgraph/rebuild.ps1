@@ -10,7 +10,7 @@
 # the tables and the database are derived from the game and are private.
 # Usage: pwsh -File rebuild.ps1 -Exe <SporeApp.exe> [-ProjectDir <dir>]
 # Needs: GHIDRA_HOME (Ghidra 12), JAVA_HOME (JDK 21), SPORE_MODAPI (a Spore-ModAPI checkout with
-# the importer's calling-convention fix), python 3. About half an hour.
+# the importer's calling-convention fix), python 3. About 12 minutes on a fast PC.
 param(
     [Parameter(Mandatory)] [string]$Exe,
     [string]$ProjectDir  = $env:SPODE_GHIDRA_PROJECT,
