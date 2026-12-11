@@ -1,5 +1,6 @@
 add_library(spode_core STATIC
   spode/formats/dbpf.cpp
+  spode/formats/prop.cpp
   spode/formats/refpack.cpp
   spode/version.cpp)
 target_include_directories(spode_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
