@@ -19,7 +19,7 @@ Findings for T3 (issue #3). Surveyed 2026-12-11 by reading full clones of each r
 
 ### What it is
 
-A function-by-function rebuild of the retail executable in C++ that compiles to identical machine code with the original compilers. Every function carries the original address it rebuilds. Work is done mostly by AI agents under a written rulebook, with a public progress site. About eight contributors; one author has roughly 92% of commits.
+A function-by-function rebuild of the retail executable in C++ that compiles to identical machine code with the original compilers. Every function carries the original address it rebuilds. Work is done mostly by AI agents under a written rulebook, with a public progress site. Thirteen commit authors; one has roughly 92% of commits.
 
 The project changed course twice. It first spliced its compiled functions into the original executable (a "hybrid" binary) and booted that as the acceptance test. It shelved that on 2026-11-01 because each boot crash took hours to bisect across several hooks that hid one another. It now relies on function-level differential testing.
 
