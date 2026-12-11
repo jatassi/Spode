@@ -51,8 +51,12 @@ Microsoft (R) 32-bit C/C++ Optimizing Compiler Version 15.00.30729.01 for 80x86
 A C++ sample using `<vector>` and `printf` compiles with `/O2 /EHsc /MT`, links (linker
 version 9.00, x86) and runs under Wine, printing `_MSC_FULL_VER=150030729 _MSC_BUILD=1`.
 
-Not yet run in a cloud session. The script has no WSL-specific steps, but a cloud
-environment's network policy must allow `web.archive.org` and `dl.winehq.org`.
+`lib` (Library Manager 9.00.30729.01) builds a static library from the sample's object
+file, and `ml` assembles a small MASM source to an object file.
+
+Not yet run in a cloud session, which issue #23 requires before it closes. The script has
+no WSL-specific steps, but a cloud environment's network policy must allow
+`web.archive.org` and `dl.winehq.org`.
 
 ## Not installed
 
