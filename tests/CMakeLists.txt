@@ -41,9 +41,7 @@ target_include_directories(spode_compare_buffer_test PRIVATE ${PROJECT_SOURCE_DI
 target_link_libraries(spode_compare_buffer_test PRIVATE spode_warnings)
 add_test(NAME compare_buffer COMMAND spode_compare_buffer_test)
 
-add_executable(spode_rw4_test formats/rw4_test.cpp)
-target_link_libraries(spode_rw4_test PRIVATE spode_core spode_warnings)
-add_test(NAME rw4 COMMAND spode_rw4_test)
+add_subdirectory(formats/rw4)
 
 # The round-trip tool, run on packages that a helper writes into the build tree.
 add_executable(spode_make_sample_packages formats/make_sample_packages.cpp)

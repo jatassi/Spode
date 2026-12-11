@@ -37,6 +37,7 @@ include(SDL3)
 
 add_subdirectory(src)
 add_subdirectory(apps/spode)
+add_subdirectory(apps/rw4-roundtrip)
 add_subdirectory(apps/dbpf-roundtrip)
 add_subdirectory(apps/prop-roundtrip)
 add_subdirectory(apps/creation-roundtrip)
