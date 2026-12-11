@@ -57,9 +57,3 @@ Hashes of EA files are fine to commit (`tools/guard/ea-sha256.txt`).
 
 - Work that needs the game, Windows, a GPU or Ghidra runs on the operator's PC through a Remote Control session. There is no self-hosted runner, and there must not be one while this repository is public.
 - Everything else runs in cloud sessions and GitHub-hosted Actions.
-
-## Code
-
-- C++ for the runtime. Strict IEEE math, no fast-math.
-- Bit-exact parity with the original comes before any change in behavior.
-- Throw away bad generated code rather than repairing it.
