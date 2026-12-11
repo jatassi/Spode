@@ -461,7 +461,11 @@ class Translator {
       }
       returned += ")";
       out << "}\n\n@vertex fn main(" << (no_inputs ? "" : "input: Input") << ") -> Output {\n  var " << position_ << ": vec4f;\n";
-      for (const auto& [location, link] : links_) out << "  var " << link.name << ": vec4f;\n";
+      for (const auto& [location, link] : links_) {
+        // Direct3D fills in (0, 0, 0, 1) where a shader before model 3 leaves a texture coordinate unwritten.
+        const bool filled = shader_.major < 3 && link.usage == Usage::kTexCoord;
+        out << "  var " << link.name << (filled ? " = vec4f(0.0, 0.0, 0.0, 1.0);\n" : ": vec4f;\n");
+      }
     } else {
       returned = "oC0";
       out << "\n@fragment fn main(" << (no_inputs ? "" : "input: Input") << ") -> @location(0) vec4f {\n  var oC0: vec4f;\n";
