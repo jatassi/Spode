@@ -1,5 +1,28 @@
 # Spode
 
-A port of the Spore video game.
+An open-source reimplementation of Spore (2008), licensed under GPL-3.0.
 
-The original game executable and EA game data/asset packages are not included in this repository and are gitignored.
+The original game executable and EA game data are not included in this repository, and the pull request guard rejects them.
+
+## Build
+
+Needs CMake 3.25 or newer, Ninja and a C++20 compiler.
+
+```sh
+cmake --preset debug
+cmake --build --preset debug
+ctest --preset debug
+```
+
+Presets: `debug`, `release`, and `ci` (release with warnings as errors).
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `src/spode/` | The engine library, `spode_core` |
+| `apps/spode/` | The game executable |
+| `tests/` | Tests run by `ctest`, including a test that the guard rejects EA files |
+| `tools/guard/` | The pull request guard |
+
+Agent rules are in [AGENTS.md](AGENTS.md).
