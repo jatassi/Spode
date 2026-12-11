@@ -60,9 +60,10 @@ def main():
         if path.startswith("tools/guard/") or b"\0" in blob[:8000]:
             continue
         text = blob.decode("utf-8", "replace")
-        for r in rx:
+        for k, r in enumerate(rx):
             if r.search(text):
-                errors.append(f"{path}: contains a local path, machine name or credential (pattern {r.pattern!r})")
+                # Never print the pattern: custom ones name private machines and paths, and logs are public.
+                errors.append(f"{path}: contains a local path, machine name or credential (rule {k + 1})")
                 break
 
     # 2. Protected paths need the operator.
