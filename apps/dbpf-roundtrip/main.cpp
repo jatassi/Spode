@@ -64,17 +64,73 @@ struct Totals {
   std::map<unsigned, std::uint64_t> refpack_flags;     // compressed resources by first byte
 };
 
+// Prints how a package is laid out: where the index is, and the gaps, overlaps
+// and ordering of the resources' stored bytes.
+void print_layout(std::istream& in, const DbpfPackage& package, std::uint64_t file_size) {
+  struct Segment {
+    std::uint64_t offset, size;
+    bool is_index;
+  };
+  std::vector<Segment> segments = {{package.index_offset, package.index_size, true}};
+  std::uint64_t descents = 0, empty = 0;
+  for (std::size_t i = 0; i < package.entries.size(); ++i) {
+    const DbpfEntry& entry = package.entries[i];
+    segments.push_back({entry.offset, entry.stored_size, false});
+    if (i > 0 && entry.offset < package.entries[i - 1].offset) ++descents;
+    if (entry.stored_size == 0) ++empty;
+  }
+  std::stable_sort(segments.begin(), segments.end(),
+                   [](const Segment& a, const Segment& b) { return a.offset < b.offset; });
+  std::uint64_t cursor = package.wide ? kDbbfHeaderSize : kDbpfHeaderSize;
+  std::uint64_t gaps = 0, gap_bytes = 0, gap_nonzero = 0, overlaps = 0, index_rank = 0;
+  std::string first_gaps;
+  const auto note_gap = [&](std::uint64_t from, std::uint64_t to) {
+    if (++gaps <= 4) first_gaps += " " + std::to_string(from) + "+" + std::to_string(to - from);
+    gap_bytes += to - from;
+    std::vector<char> bytes(static_cast<std::size_t>(std::min<std::uint64_t>(to - from, 1 << 20)));
+    in.clear();
+    in.seekg(static_cast<std::streamoff>(from));
+    for (std::uint64_t left = to - from; left > 0 && in;) {
+      in.read(bytes.data(), static_cast<std::streamsize>(std::min<std::uint64_t>(left, bytes.size())));
+      const auto got = static_cast<std::size_t>(in.gcount());
+      if (got == 0) break;
+      gap_nonzero += static_cast<std::uint64_t>(std::count_if(bytes.begin(), bytes.begin() + got, [](char c) { return c != 0; }));
+      left -= got;
+    }
+  };
+  for (std::size_t i = 0; i < segments.size(); ++i) {
+    const Segment& segment = segments[i];
+    if (segment.is_index) index_rank = i;
+    if (segment.offset > cursor) note_gap(cursor, std::min(segment.offset, file_size));
+    if (segment.offset < cursor && segment.size > 0) ++overlaps;
+    cursor = std::max(cursor, segment.offset + segment.size);
+  }
+  if (file_size > cursor) note_gap(cursor, file_size);
+  std::cout << "      layout: file " << file_size << " bytes; index " << package.index_offset << "+" << package.index_size
+            << ", segment " << index_rank + 1 << " of " << segments.size() << " by offset; entries below the previous entry's offset: "
+            << descents << "; empty entries: " << empty << "; overlaps: " << overlaps << "; gaps: " << gaps << " (" << gap_bytes
+            << " bytes, " << gap_nonzero << " nonzero)";
+  if (gaps > 0) std::cout << "; first gaps (offset+size):" << first_gaps;
+  std::cout << '\n';
+}
+
 // Returns true if the package round-trips and all its resources decode.
-bool check_package(const fs::path& path, const std::string& name, bool recompress, Totals& totals) {
+bool check_package(const fs::path& path, const std::string& name, bool recompress, bool layout, Totals& totals) {
   ++totals.packages;
   std::uint64_t entries = 0, bad_resources = 0, misplaced = 0;
   std::string problem;
+  std::optional<DbpfPackage> as_read;
+  std::uint64_t size_as_read = 0;
   try {
     std::ifstream in(path, std::ios::binary), original(path, std::ios::binary);
     if (!in || !original) throw std::runtime_error("cannot open the file");
     DbpfPackage package = read_dbpf(in);
     entries = package.entries.size();
     const std::uint64_t file_size = fs::file_size(path);
+    if (layout) {
+      as_read = package;
+      size_as_read = file_size;
+    }
     ++totals.kinds[std::string(package.wide ? "DBBF " : "DBPF ") + std::to_string(package.major_version) + "." +
                    std::to_string(package.minor_version) + ", index " + std::to_string(package.index_major_version) +
                    "." + std::to_string(package.index_minor_version)];
@@ -134,6 +190,10 @@ bool check_package(const fs::path& path, const std::string& name, bool recompres
   std::cout << (problem.empty() ? "ok    " : "FAIL  ") << name << ": " << entries << " entries";
   if (!problem.empty()) std::cout << "; " << problem;
   std::cout << '\n';
+  if (as_read) {
+    std::ifstream in(path, std::ios::binary);
+    print_layout(in, *as_read, size_as_read);
+  }
   return problem.empty();
 }
 
@@ -147,19 +207,22 @@ bool is_package(const fs::path& path) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  bool recompress = false;
+  bool recompress = false, layout = false;
   std::vector<fs::path> roots;
   for (int i = 1; i < argc; ++i) {
     if (std::string(argv[i]) == "--recompress") {
       recompress = true;
+    } else if (std::string(argv[i]) == "--layout") {
+      layout = true;
     } else {
       roots.emplace_back(argv[i]);
     }
   }
   if (roots.empty()) {
-    std::cerr << "usage: spode-dbpf-roundtrip [--recompress] <package or directory>...\n"
+    std::cerr << "usage: spode-dbpf-roundtrip [--recompress] [--layout] <package or directory>...\n"
                  "Directories are searched for *.package files. --recompress also counts the\n"
-                 "resources that Spode's RefPack encoder compresses to the original bytes.\n";
+                 "resources that Spode's RefPack encoder compresses to the original bytes.\n"
+                 "--layout also prints where each package keeps its index and resources.\n";
     return 2;
   }
 
@@ -168,7 +231,7 @@ int main(int argc, char** argv) {
   try {
     for (const fs::path& root : roots) {
       if (!fs::is_directory(root)) {
-        all_ok &= check_package(root, root.filename().string(), recompress, totals);
+        all_ok &= check_package(root, root.filename().string(), recompress, layout, totals);
         continue;
       }
       std::vector<fs::path> found;
@@ -177,7 +240,7 @@ int main(int argc, char** argv) {
       }
       std::sort(found.begin(), found.end());
       for (const fs::path& path : found) {
-        all_ok &= check_package(path, path.lexically_relative(root).generic_string(), recompress, totals);
+        all_ok &= check_package(path, path.lexically_relative(root).generic_string(), recompress, layout, totals);
       }
     }
   } catch (const fs::filesystem_error& error) {
