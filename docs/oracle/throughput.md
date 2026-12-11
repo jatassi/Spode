@@ -6,7 +6,8 @@ reading of 10 seconds). With rendering on it ran at 17 to 30 ticks per second, w
 fixed step is 0.3 to 0.5 times real time.** Eight copies side by side
 gave about 5.8 times the throughput of one. Measured on the operator's PC (32 hardware threads) on
 2026-12-11, in the setup that [wine-wsl2-boot.md](wine-wsl2-boot.md) and
-[headless-framecap.md](headless-framecap.md) describe. The cloud was not measured; see the end.
+[headless-framecap.md](headless-framecap.md) describe. A cloud session reached 443 to 498 ticks per
+second in the same stage with rendering off; see [The cloud](#the-cloud).
 
 ## What a tick is, and how it was counted
 
@@ -125,16 +126,82 @@ one-off script; there is no parallel runner in the repository yet.
 
 ## The cloud
 
-Not measured here, so the issue stays open for it. T7 measured about 12 frames per second in the
-creator and 4 on the menu with rendering on, in a 4-core container. By the result above those are
-also ticks per second. T7 ran with wall-clock steps; at a 16 ms fixed step those rates would be
-0.2 and 0.06 times real time. Rendering off has not been tried in the cloud. To measure it there:
+Measured on 2026-12-11 in a Claude cloud session: 4 cores of a 2.3 GHz Xeon, 15 GB of memory, no
+GPU, Wine 11.0, set up as [wine-cloud-boot.md](wine-cloud-boot.md) describes. One copy of the
+game, 1280x720, fixed step of 16 ms, readings of 10 seconds.
 
-```sh
-harness/nulld3d9/build.sh /opt/spore/SporebinEP1          # needs g++-mingw-w64-i686
-ADDRS=<private address file> KEEP=1 tools/oracle/wine/boot-headless.sh <output folder>
-ADDRS=<private address file> tools/oracle/wine/throughput.sh <output folder>/wine.log
-```
+**Result: with rendering off, one copy ran the playable cell stage at 443 to 498 ticks per second,
+which is 7 to 8 times real time and about 70% of the PC's rate. With rendering on, the cloud stays
+at T7's frame rates: 13.4 to 13.9 ticks per second in the creator (T7 saw about 12 frames per
+second) and 4.2 to 4.5 in the playable cell stage, which at the fixed step is 0.2 and 0.07 times
+real time.** Four copies side by side with rendering off gave about 4 times the throughput of one.
+
+| Scene | Rendering on, capped or not | Rendering off, capped | Rendering off, cap lifted | Speed with cap lifted |
+| --- | ---: | ---: | ---: | ---: |
+| Main menu | not measured (T7: about 4 frames per second) | 62 | 799 to 854 (four runs) | 13 to 14 times |
+| Creature creator | 13.4 to 13.9 (two runs) | 62 | 468 to 501 (two runs) | 7.5 to 8 times |
+| Cell stage, playable | 4.2 to 4.5 (two runs) | 62 | 443 to 498 (three runs) | 7 to 8 times |
+
+- "Rendering on" is Wine's Direct3D on Mesa `llvmpipe`, which draws on the CPU. The game used
+  3.9 of the 4 cores and lifting the cap changed nothing. With wall-clock steps the creator kept
+  real time, but the cell stage did not: at 4 ticks per second each tick hits the 100 ms limit, so
+  game time ran at 0.45 times real time even before the fixed step was set.
+- "Rendering off" is the null Direct3D 9. The game then used about 0.9 of one core, so one copy
+  leaves three cores idle.
+- The menu row ran with no display; the creator and cell stage rows ran under Xvfb.
+- In every reading the frame counter agreed with the clock's tick count within about 10%.
+
+### Runs per hour in the cloud
+
+For the same run as above, 10 game minutes in the cell stage (37,500 ticks):
+
+| Setup | Boot | Play | Runs per hour, one copy |
+| --- | ---: | ---: | ---: |
+| Rendering on (at 4.3 ticks per second) | not timed (driven by hand) | 8,720 s | 0.4 at most |
+| Rendering off, cap lifted (at 470), today's script | 104 s | 80 s | 20 |
+
+Every new session also pays a one-time setup before the first boot: here under 3 minutes to
+download and unpack the game and 88 s for `setup.sh`, including installing Wine.
+
+### Several copies in the cloud
+
+Main menu, rendering off, no display, fixed step, cap lifted, each copy in its own copy of the
+prefix, no affinity set, two readings per copy:
+
+| Copies | Ticks per second, each | Ticks per second, total |
+| ---: | ---: | ---: |
+| 1 | 799 to 854 | 799 to 854 |
+| 2 | 754 to 785 | 1,510 to 1,550 |
+| 3 | 862 to 1,006 | 2,740 to 2,770 |
+| 4 | 734 to 936 | 3,330 to 3,450 |
+
+The copies did not pile onto one core as they did on the PC, so no `taskset` was needed. The
+spread between readings is wide (the 3-copy runs were faster per copy than the 1-copy runs), which
+fits a shared host whose speed varies from minute to minute; treat the totals as rough. Four copies
+filled all four cores. Several copies were only measured on the menu, not in gameplay.
+
+### What the cloud is good for
+
+- **Headless recording works in the cloud.** One session can record gameplay at about 7 times real
+  time per copy, and about 4 copies fit if gameplay scales as the menu did, which was not measured. Sessions do
+  not persist, so each one pays the setup again.
+- **Rendered runs in the cloud are only for looking at a scene.** At the fixed step they are 5 to
+  14 times slower than real time, and no better than T7 measured.
+
+### Limits of the cloud readings
+
+- **The headless cell stage was not seen.** It was checked by its game mode. The two clicks that
+  confirm the tutorial messages were checked on a rendered run in the same session, and the
+  headless rate (about 55% of the menu's) matches the PC's ratio for the playable stage, not the
+  much faster rate with a message up.
+- **`boot-cell.sh` did not reach the cell stage as committed.** On this fresh prefix no star sits
+  where the script clicks, so it stopped at the menu. The script now takes `STAR="<x> <y>"`; this
+  prefix used `STAR="557 540"`, read off a rendered screenshot. The rendered cell stage run was
+  driven by hand with the script's other clicks and longer waits, because `SLOW=2` alone does not
+  fix the star.
+- **Whether a cloud run computes the same thing as a PC run was not tested.**
+- The screenshots are frames from the original game, so they are in the project's private shared
+  files and not in this repository.
 
 ## How to run it
 

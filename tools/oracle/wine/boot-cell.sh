@@ -5,6 +5,8 @@
 # env:   ADDRS=<private address file for gamemem.py> (required)
 #        NULL_D3D9=1 renders nothing (needs harness/nulld3d9 built into SporebinEP1; screenshots are blank)
 #        GALLIUM_DRIVER, SLOW=<whole-number wait multiplier>, WINEDEBUG as in boot-creator.sh
+#        STAR="<x> <y>" is the galaxy star to click (default "733 427"). The stars with unused
+#        planets sit in different places in different prefixes; find one on a rendered run.
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/env.sh"
 OUT="${1:?usage: boot-cell.sh <output folder>}"
@@ -42,7 +44,7 @@ sleep $((4 * S)); click 640 360 0; xdotool key Escape   # skip the intro movies
 sleep $((22 * S))
 click 996 135 2; click 860 402 4                        # registration dialog: close, confirm
 click 343 357 8                                         # a first click on the galaxy settles its camera
-click 733 427 4; shot stages                            # a star with an unused planet
+click ${STAR:-733 427} 4; shot stages                       # a star with an unused planet
 click 642 212 4                                         # the cell stage
 click 821 358 3; click 1006 438 4; shot name            # herbivore, next
 click 1011 428 0                                        # play
