@@ -76,9 +76,8 @@ bool compare_audio(std::span<const std::int16_t> reference, std::span<const std:
         error = "hop must be from 1 to the window size";
         return false;
     }
-    if (!(options.floor_db < 0) || !std::isfinite(options.floor_db) || !(options.quiet_db >= 0) ||
-        !std::isfinite(options.quiet_db)) {
-        error = "floor_db must be below zero and quiet_db at least zero";
+    if (!(options.floor_db >= -200 && options.floor_db <= -1) || !(options.quiet_db >= 0 && options.quiet_db <= 100)) {
+        error = "floor_db must be from -200 to -1 and quiet_db from 0 to 100";
         return false;
     }
     if (channels == 0) {

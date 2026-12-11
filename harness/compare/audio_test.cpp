@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace spode::compare;
@@ -204,6 +205,39 @@ static void test_the_end_is_padded_with_silence() {
     changed.back() = 30000;
     CHECK(compare(ref, changed, score));
     CHECK(score.worst_frame > 0);
+    // No extra frame when the last one ends exactly at the end.
+    for (auto [count, frames] : {std::pair{1280, 2u}, std::pair{1281, 3u}, std::pair{1536, 3u}}) {
+        CHECK(compare(Samples(ref.begin(), ref.begin() + count), Samples(loud.begin(), loud.begin() + count), score));
+        CHECK(score.frames == frames && near(score.worst_frame, 0.364648));
+    }
+    CHECK(near(score.mean, 0.359085));
+}
+
+static void test_sound_against_silence_scores_high() {
+    AudioScore score;
+    CHECK(compare(song(), Samples(kCount, 0), score));
+    CHECK(near(score.mean, 0.978966) && near(score.worst_frame, 0.986735));
+    // The most negative sample value, which has no positive twin.
+    CHECK(compare(Samples(2048, -32768), Samples(2048, 0), score));
+    CHECK(near(score.mean, 0.564177) && near(score.worst_frame, 0.564177) && score.frames == 5);
+}
+
+// The limit written in audio.h: ten full-scale samples are plain in the
+// middle of a recording and all but unseen at its very start.
+static void test_a_click_at_the_edge_is_underweighted() {
+    const Samples ref = song();
+    auto with_click_at = [&](int at) {
+        Samples s = ref;
+        std::fill_n(s.begin() + at, 10, std::int16_t{32767});
+        return s;
+    };
+    AudioScore score;
+    CHECK(compare(ref, with_click_at(5000), score));
+    CHECK(near(score.worst_frame, 0.431571));
+    CHECK(compare(ref, with_click_at(0), score));
+    CHECK(near(score.worst_frame, 0.001726));
+    CHECK(compare(ref, with_click_at(kCount - 10), score));
+    CHECK(near(score.worst_frame, 0.071757));
 }
 
 static void test_bad_input_is_rejected() {
@@ -213,11 +247,29 @@ static void test_bad_input_is_rejected() {
     CHECK(!compare_audio(ref, Samples(ref.begin(), ref.end() - 1), 1, {}, score, error) && !error.empty());
     CHECK(!compare_audio(ref, ref, 0, {}, score, error));
     CHECK(!compare_audio(ref, ref, 7, {}, score, error));  // 12000 is not a multiple of 7
-    for (std::uint32_t window : {0u, 2u, 1000u, 1u << 21}) CHECK(!compare_audio(ref, ref, 1, {.window = window}, score, error));
-    CHECK(compare_audio(ref, ref, 1, {.window = 4, .hop = 4}, score, error));
+    for (std::uint32_t window : {0u, 2u, 1000u, 1u << 21})
+        CHECK(!compare_audio(ref, ref, 1, {.window = window, .hop = 1}, score, error));
     for (std::uint32_t hop : {0u, 1025u}) CHECK(!compare_audio(ref, ref, 1, {.hop = hop}, score, error));
-    for (double floor : {0.0, 1.0, std::nan(""), -HUGE_VAL}) CHECK(!compare_audio(ref, ref, 1, {.floor_db = floor}, score, error));
-    for (double quiet : {-0.1, std::nan(""), HUGE_VAL}) CHECK(!compare_audio(ref, ref, 1, {.quiet_db = quiet}, score, error));
+    for (double floor : {-0.9, 0.0, -200.1, std::nan(""), -HUGE_VAL})
+        CHECK(!compare_audio(ref, ref, 1, {.floor_db = floor}, score, error));
+    for (double quiet : {-0.1, 100.1, std::nan(""), HUGE_VAL})
+        CHECK(!compare_audio(ref, ref, 1, {.quiet_db = quiet}, score, error));
+}
+
+// Values from the separate implementation at both ends of each option.
+static void test_the_ends_of_the_option_ranges_work() {
+    const Samples ref = song(), loud = clipped(ref);
+    const Samples a(ref.begin(), ref.begin() + 10), b(loud.begin(), loud.begin() + 10);
+    AudioScore score;
+    CHECK(compare(a, b, score, 1, {.window = 4, .hop = 1, .floor_db = -200, .quiet_db = 0}));
+    CHECK(near(score.mean, 0.181788) && near(score.worst_frame, 0.187706) && score.frames == 7);
+    CHECK(compare(a, b, score, 1, {.window = 4, .hop = 1, .floor_db = -1, .quiet_db = 100}));
+    CHECK(near(score.mean, 0.026037) && near(score.worst_frame, 0.026037));
+    CHECK(compare(a, b, score, 1, {.window = 4, .hop = 4}));
+    CHECK(score.frames == 3 && score.mean > 0);
+    // The largest window: the recording is a sliver at its faint edge.
+    CHECK(compare(ref, loud, score, 1, {.window = 1u << 20, .hop = 1u << 20}));
+    CHECK(score.frames == 1 && score.mean == 0);
 }
 
 int main() {
@@ -226,7 +278,10 @@ int main() {
     test_small_changes_score_below_large_ones();
     test_channels_and_options();
     test_the_end_is_padded_with_silence();
+    test_sound_against_silence_scores_high();
+    test_a_click_at_the_edge_is_underweighted();
     test_bad_input_is_rejected();
+    test_the_ends_of_the_option_ranges_work();
     if (failures == 0) std::printf("compare audio: all tests passed\n");
     return failures == 0 ? 0 : 1;
 }
