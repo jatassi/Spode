@@ -100,8 +100,14 @@ int run(const std::string& reference_path, const std::string& actual_path) {
   actual.height = kHeight;
   actual.rgba = draw_triangle(gpu);
   const std::vector<std::uint8_t> actual_file = spode::formats::write_png(actual);
-  std::ofstream(actual_path, std::ios::binary)
-      .write(reinterpret_cast<const char*>(actual_file.data()), static_cast<std::streamsize>(actual_file.size()));
+  std::ofstream actual_stream(actual_path, std::ios::binary);
+  actual_stream.write(reinterpret_cast<const char*>(actual_file.data()),
+                      static_cast<std::streamsize>(actual_file.size()));
+  actual_stream.close();
+  if (!actual_stream) {
+    std::cerr << "cannot write the image drawn to " << actual_path << '\n';
+    return 1;
+  }
 
   std::ifstream reference_stream(reference_path, std::ios::binary);
   if (!reference_stream) {
