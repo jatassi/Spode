@@ -13,6 +13,9 @@ add_test(NAME app_runs COMMAND spode --version)
 set_tests_properties(app_runs PROPERTIES PASS_REGULAR_EXPRESSION "^Spode ${PROJECT_VERSION}\n$")
 
 # Apart from the list above, which every new format changes, so that pull requests in flight do not collide on it.
+add_executable(spode_adventure_model_test formats/adventure_model_test.cpp)
+target_link_libraries(spode_adventure_model_test PRIVATE spode_core spode_warnings)
+add_test(NAME adventure_model COMMAND spode_adventure_model_test)
 add_executable(spode_spui_test formats/spui_test.cpp)
 target_link_libraries(spode_spui_test PRIVATE spode_core spode_warnings)
 add_test(NAME spui COMMAND spode_spui_test)
