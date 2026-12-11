@@ -2,14 +2,19 @@ add_executable(spode_version_test version_test.cpp)
 target_link_libraries(spode_version_test PRIVATE spode_core spode_warnings)
 add_test(NAME version COMMAND spode_version_test "${PROJECT_VERSION}")
 
-foreach(name creation_data creation_png dbpf name_hash png prop refpack shader_package spui)
+foreach(name creation_data creation_png dbpf material_links name_hash png prop refpack shader_fragments shader_package)
   add_executable(spode_${name}_test formats/${name}_test.cpp)
   target_link_libraries(spode_${name}_test PRIVATE spode_core spode_warnings)
   add_test(NAME ${name} COMMAND spode_${name}_test)
 endforeach()
 
-add_test(NAME app_runs COMMAND spode)
+add_test(NAME app_runs COMMAND spode --version)
 set_tests_properties(app_runs PROPERTIES PASS_REGULAR_EXPRESSION "^Spode ${PROJECT_VERSION}\n$")
+
+# Apart from the list above, which every new format changes, so that pull requests in flight do not collide on it.
+add_executable(spode_spui_test formats/spui_test.cpp)
+target_link_libraries(spode_spui_test PRIVATE spode_core spode_warnings)
+add_test(NAME spui COMMAND spode_spui_test)
 
 # Proves the pull request guard rejects EA files. It runs the guard from this
 # checkout against throwaway repositories; it does not replace the guard workflow.
@@ -23,10 +28,21 @@ else()
   message(WARNING "Python 3 or git not found: the guard test is not registered")
 endif()
 
+# The creator work list's rules, on a hand-made graph (the real graph is private).
+if(Python3_FOUND)
+  add_test(NAME creator_list_rules
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/workgraph/test_creator_list.py
+                   ${PROJECT_SOURCE_DIR}/tools/workgraph/creator-list.py)
+endif()
+
 add_executable(spode_compare_buffer_test formats/compare_buffer_test.cpp)
 target_include_directories(spode_compare_buffer_test PRIVATE ${PROJECT_SOURCE_DIR}/apps/dbpf-roundtrip)
 target_link_libraries(spode_compare_buffer_test PRIVATE spode_warnings)
 add_test(NAME compare_buffer COMMAND spode_compare_buffer_test)
+
+add_executable(spode_rw4_test formats/rw4_test.cpp)
+target_link_libraries(spode_rw4_test PRIVATE spode_core spode_warnings)
+add_test(NAME rw4 COMMAND spode_rw4_test)
 
 # The round-trip tool, run on packages that a helper writes into the build tree.
 add_executable(spode_make_sample_packages formats/make_sample_packages.cpp)
@@ -96,3 +112,20 @@ set_tests_properties(creation_roundtrip_none PROPERTIES FIXTURES_REQUIRED sample
   "creations: 0, byte-identical after decode and re-encode: 0\n.*no creations found\n$")
 add_test(NAME creation_roundtrip_none_exit_code COMMAND spode-creation-roundtrip ${sample_packages}/good)
 set_tests_properties(creation_roundtrip_none_exit_code PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
+
+# Draws a triangle off screen on a software adapter (Mesa's lavapipe on Linux)
+# and compares it with a reference image.
+add_executable(spode_triangle_test gpu/triangle_test.cpp)
+target_link_libraries(spode_triangle_test PRIVATE spode_gpu spode_core spode_warnings)
+add_test(NAME gpu_triangle COMMAND spode_triangle_test ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gpu/triangle.png
+                                   ${CMAKE_CURRENT_BINARY_DIR}/triangle-actual.png)
+
+# Opens the spode window on a virtual display, on a software adapter, and
+# presents three cleared frames. A WebGPU error ends spode before the last line.
+find_program(XVFB_RUN xvfb-run)
+if(XVFB_RUN)
+  add_test(NAME app_window COMMAND ${XVFB_RUN} -a $<TARGET_FILE:spode> --software --frames 3)
+  set_tests_properties(app_window PROPERTIES PASS_REGULAR_EXPRESSION "frames presented: 3\n$")
+else()
+  message(WARNING "xvfb-run not found: the window test is not registered")
+endif()

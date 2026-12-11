@@ -2,11 +2,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "spode/formats/format_error.hpp"
+#include "spode/formats/shader_package.hpp"
 
 // Byte-level helpers shared by the readers and writers of the .smt formats.
 // Integers in those files are big-endian, and a string is a 32-bit length
@@ -70,11 +73,32 @@ inline void put_u32(Bytes& out, std::uint32_t value) {
   put_u16(out, static_cast<std::uint16_t>(value));
 }
 // For a count or a length, which the formats hold in 32 bits.
-void put_size(Bytes& out, std::size_t size);
+inline void put_size(Bytes& out, std::size_t size) {
+  if (size > std::numeric_limits<std::uint32_t>::max()) throw std::invalid_argument("smt: too long for a 32-bit length");
+  put_u32(out, static_cast<std::uint32_t>(size));
+}
 template <typename Range>
 void put_sized(Bytes& out, const Range& range) {
   put_size(out, range.size());
   out.insert(out.end(), range.begin(), range.end());
+}
+
+inline constexpr std::size_t kUniformSize = 12;
+inline ShaderUniform get_uniform(Reader& in) {
+  ShaderUniform u;
+  u.data_index = in.u16();
+  u.unknown = in.u16();
+  u.register_size = in.u16();
+  u.register_index = in.u16();
+  u.flags = in.u32();
+  return u;
+}
+inline void put_uniform(Bytes& out, const ShaderUniform& u) {
+  put_u16(out, u.data_index);
+  put_u16(out, u.unknown);
+  put_u16(out, u.register_size);
+  put_u16(out, u.register_index);
+  put_u32(out, u.flags);
 }
 
 }  // namespace spode::formats::smt
