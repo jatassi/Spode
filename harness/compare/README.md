@@ -11,4 +11,4 @@ Identical inputs score exactly zero. The worst tile and the worst frame exist be
 
 The image score is LDR-FLIP (Andersson et al., 2020), written from the paper and NVIDIA's BSD-3-Clause reference code. The tests check it against values from NVIDIA's `flip-evaluator` package. The audio score is defined in `audio.h`; the tests check it against values from a separate script that uses numpy's FFT.
 
-This library only scores. The pass marks are not here: they belong in `gates/`, which only the operator approves.
+The pass marks are not in this library: `thresholds.h` reads them from `gates/perceptual-thresholds.txt`, which only the operator approves. When that file exists, the image and audio tests also run against it and check that each known small change passes and each known large change fails.

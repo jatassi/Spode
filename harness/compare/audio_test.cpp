@@ -5,10 +5,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "thresholds.h"
 
 using namespace spode::compare;
 using Samples = std::vector<std::int16_t>;
@@ -272,7 +276,31 @@ static void test_the_ends_of_the_option_ranges_work() {
     CHECK(score.frames == 1 && score.mean == 0);
 }
 
-int main() {
+// Run with the path of the thresholds file (gates/perceptual-thresholds.txt):
+// every small change must pass its thresholds and every large one must not.
+static void test_known_changes_fall_on_the_right_side(const char* path) {
+    std::ifstream file(path, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    Thresholds t;
+    std::string error = "the file cannot be read";
+    const bool read = file.good() && parse_thresholds(text, t, error);
+    if (!read) std::printf("cannot use %s: %s\n", path, error.c_str());
+    CHECK(read);
+    if (!read) return;
+    const Samples ref = song();
+    AudioScore same;
+    CHECK(compare(ref, ref, same, 1, t.audio) && passes(same, t));
+    for (const Case& c : cases()) {
+        AudioScore score;
+        CHECK(compare(ref, c.samples, score, 1, t.audio));
+        const bool right = passes(score, t) == c.small;
+        std::printf("%-22s %s change, %s%s\n", c.name, c.small ? "small" : "large", passes(score, t) ? "passes" : "fails",
+                    right ? "" : "  <-- WRONG SIDE");
+        CHECK(right);
+    }
+}
+
+int main(int argc, char** argv) {
     test_identical_recordings_score_zero();
     test_matches_the_separate_implementation();
     test_small_changes_score_below_large_ones();
@@ -282,6 +310,7 @@ int main() {
     test_a_click_at_the_edge_is_underweighted();
     test_bad_input_is_rejected();
     test_the_ends_of_the_option_ranges_work();
+    if (argc > 1) test_known_changes_fall_on_the_right_side(argv[1]);
     if (failures == 0) std::printf("compare audio: all tests passed\n");
     return failures == 0 ? 0 : 1;
 }

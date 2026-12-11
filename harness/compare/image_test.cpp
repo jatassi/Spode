@@ -5,8 +5,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
+
+#include "thresholds.h"
 
 using namespace spode::compare;
 using Pixels = std::vector<std::uint8_t>;
@@ -210,7 +214,31 @@ static void test_tiny_images_work() {
     CHECK(score.mean > 0.1 && score.max <= 1.0);
 }
 
-int main() {
+// Run with the path of the thresholds file (gates/perceptual-thresholds.txt):
+// every small change must pass its thresholds and every large one must not.
+static void test_known_changes_fall_on_the_right_side(const char* path) {
+    std::ifstream file(path, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    Thresholds t;
+    std::string error = "the file cannot be read";
+    const bool read = file.good() && parse_thresholds(text, t, error);
+    if (!read) std::printf("cannot use %s: %s\n", path, error.c_str());
+    CHECK(read);
+    if (!read) return;
+    const Pixels ref = scene();
+    ImageScore same;
+    CHECK(compare(ref, ref, same, nullptr, t.image) && passes(same, t));
+    for (const Case& c : cases()) {
+        ImageScore score;
+        CHECK(compare(ref, c.image, score, nullptr, t.image));
+        const bool right = passes(score, t) == c.small;
+        std::printf("%-22s %s change, %s%s\n", c.name, c.small ? "small" : "large", passes(score, t) ? "passes" : "fails",
+                    right ? "" : "  <-- WRONG SIDE");
+        CHECK(right);
+    }
+}
+
+int main(int argc, char** argv) {
     test_identical_images_score_zero();
     test_matches_the_reference_implementation();
     test_options_change_the_score();
@@ -219,6 +247,7 @@ int main() {
     test_bad_input_is_rejected();
     test_the_whole_viewing_range_gives_a_score();
     test_tiny_images_work();
+    if (argc > 1) test_known_changes_fall_on_the_right_side(argv[1]);
     if (failures == 0) std::printf("compare image: all tests passed\n");
     return failures == 0 ? 0 : 1;
 }
