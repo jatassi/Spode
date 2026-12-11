@@ -49,10 +49,12 @@ Three things, found by comparing per-call logs.
    (frames 86 to 101) the same textures are created and filled, up to five a frame, but not in
    the same frames. When the creator opens (frames 2,594 to 2,597) two meshes go into a shared
    index buffer in either order. Three replays had one order and three the other. From then on
-   the draw calls for those meshes start at swapped places in the buffer, so every later frame
-   differs in shape and call hash between the two groups (1,645 frames), while the number of
-   calls, the draws and the picture are the same. Within a group, shape differs in 6 to 29
-   frames.
+   the draw calls for those meshes start at swapped places in the buffer, which changes the
+   call hash of every later frame between the two groups (1,645 frames), while the number of
+   calls, the draws and the picture are the same. The shape hash differs in the same frames
+   for a reason of the proxy's own: it knows a buffer by the last write into it, and the two
+   orders end on a different last write, so the buffer has another number in each group. A
+   start index is not part of the shape. Within a group, shape differs in 6 to 29 frames.
 3. **A few events land a frame apart.** Draw counts differ only at frames 2,597 and 3,721,
    where something starts or ends one frame earlier in some replays. Call counts differ in
    16 frames in all, around the loading screen, frames 819 to 820, 1,626 to 1,628, 2,008 to
@@ -85,7 +87,10 @@ animated.
 - The values that differ in shader constants were read from per-call logs of frames 0 to 900
   and 2,030 to 2,600, not from every frame.
 - What happens at frame 3,721 was not traced.
-- The per-call logs, like the tape, are kept privately.
+- The shape hash is sensitive to the order of writes into a shared buffer, as described above.
+  Numbering that ignored that order would make the two groups one in the shape column.
+- The six `frames.log` files and the per-call logs are kept privately with the tape's other
+  recordings, on the operator's PC.
 
 ## Reproduce
 
@@ -94,7 +99,7 @@ harness/d3d9hash/build.sh "$GAME_DIR/SporebinEP1"
 export TSC_SITES=<private list> D3D9_HASH=1
 tools/oracle/wine/tape.sh replay <tape> <folder a>
 tools/oracle/wine/tape.sh replay <tape> <folder b>
-tools/oracle/compare-frames.py <folder a>/frames.log <folder b>/frames.log --frames 4240
+python3 tools/oracle/compare-frames.py <folder a>/frames.log <folder b>/frames.log --frames 4240
 ```
 
 Add `CALLS=2590-2600` to both replays to get per-call logs of those frames to compare.

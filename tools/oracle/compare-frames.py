@@ -5,7 +5,8 @@ usage: compare-frames.py <frames.log> <frames.log> [--frames N] [--list N]
 Prints, for each hash and count, how many frames differ, the first frame that differs and the
 runs of consecutive differing frames. --frames compares only the first N frames, for example
 the length of the tape. --list sets how many runs are printed (default 10).
-Exits 1 if any frame differs.
+Exits 1 if any frame differs, and 2 if a log is shorter than --frames. Without --frames, logs of
+different lengths count as differing.
 """
 import sys
 
@@ -41,12 +42,18 @@ def main():
     if len(paths) != 2:
         sys.exit(__doc__)
     a, b = read(paths[0]), read(paths[1])
-    n = min(len(a), len(b), option("--frames", len(a)))
-    if n == 0:
+    wanted = option("--frames", None)
+    n = min(len(a), len(b)) if wanted is None else wanted
+    if n <= 0 or min(len(a), len(b)) == 0:
         sys.exit("a log has no frames")
+    if min(len(a), len(b)) < n:
+        print(f"frames: {len(a)} and {len(b)}; a log is shorter than the {n} frames asked for")
+        return 2
     limit = option("--list", 10)
     print(f"frames: {len(a)} and {len(b)}; comparing the first {n}")
-    any_differ = False
+    any_differ = wanted is None and len(a) != len(b)
+    if any_differ:
+        print("the logs differ in length")
     for key, label in (("shape_hash", "shape hash"), ("call_hash", "call hash"), ("data_hash", "data hash"),
                        ("calls", "call count"), ("draws", "draw count"), ("writes", "write count")):
         spans = list(runs(a[i][key] != b[i][key] for i in range(n)))

@@ -157,6 +157,8 @@ template <class T> std::uint64_t origin(T* object, std::uint64_t call) {
 
 // ---- vtable patching -----------------------------------------------------------------------
 
+bool g_noted = false;   // the note below is written once
+
 // Points `method`'s slot in the object's vtable at `thunk` and keeps the old entry in `real`.
 template <class C, class R, class... A>
 void install(C* object, R (WINAPI C::*method)(A...), R (WINAPI* thunk)(C*, A...), R (WINAPI*& real)(C*, A...)) {
@@ -166,8 +168,7 @@ void install(C* object, R (WINAPI C::*method)(A...), R (WINAPI* thunk)(C*, A...)
     void** slot = *reinterpret_cast<void***>(object) + (raw[0] - 1) / sizeof(void*);
     if (*slot == reinterpret_cast<void*>(thunk)) return;
     if (real) {   // a second class implements this interface, or something else patched the slot since
-        static bool noted = false;
-        if (!std::exchange(noted, true)) std::fprintf(g_log, "# a vtable slot that is taken or of another class is left alone\n");
+        if (!std::exchange(g_noted, true)) std::fprintf(g_log, "# a vtable slot that is taken or of another class is left alone\n");
         return;
     }
     real = reinterpret_cast<R (WINAPI*)(C*, A...)>(*slot);
@@ -361,8 +362,9 @@ std::size_t shader_tokens(const DWORD* code) {
     bool lengths = (code[0] >> 8 & 0xff) >= 2;   // from shader model 2 an instruction gives its length
     std::size_t n = 1;
     while (code[n] != 0x0000ffff) {
-        if ((code[n] & 0xffff) == 0xfffe) n += 1 + (code[n] >> 16 & 0x7fff);   // a comment
-        else if (!lengths && (code[n] & 0xffff) == 0x51) n += 6;               // def: a register and four floats
+        bool instruction = !(code[n] & 0x80000000);   // a parameter has the top bit set, and a register in the low bits
+        if (instruction && (code[n] & 0xffff) == 0xfffe) n += 1 + (code[n] >> 16 & 0x7fff);   // a comment
+        else if (instruction && !lengths && (code[n] & 0xffff) == 0x51) n += 6;               // def: a register and four floats
         else n += 1 + (lengths ? code[n] >> 24 & 0xf : 0);
     }
     return n + 1;
