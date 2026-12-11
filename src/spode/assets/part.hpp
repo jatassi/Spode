@@ -6,7 +6,9 @@
 #include <string_view>
 
 #include "spode/assets/packages.hpp"
+#include "spode/assets/part_mesh.hpp"
 #include "spode/formats/dbpf.hpp"
+#include "spode/formats/raster_pixels.hpp"
 
 namespace spode::assets {
 
@@ -39,5 +41,20 @@ struct Part {
 // Throws std::runtime_error, with a message for the user, if no property file
 // fits or several do, and FormatError if the one that fits cannot be read.
 Part find_part(const Packages& packages, std::string_view name);
+
+// What there is to draw of a part.
+struct LoadedPart {
+  PartMesh mesh;
+  // The largest level of the part's diffuse texture, if the part names one.
+  std::optional<formats::RgbaImage> texture;
+};
+
+// Reads a part's model with read_part_mesh() and, if the part names a diffuse
+// texture, the first texture of that file with decode_raster().
+//
+// Throws std::runtime_error, with a message for the user, if the model or the
+// texture is not an RW4 file or is not in the packages, and FormatError if
+// one of them cannot be read or holds something those two readers refuse.
+LoadedPart load_part(const Packages& packages, const Part& part);
 
 }  // namespace spode::assets

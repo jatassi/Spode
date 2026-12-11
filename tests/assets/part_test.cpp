@@ -3,7 +3,9 @@
 #include "spode/assets/part.hpp"
 
 #include <cstdint>
+#include <array>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -17,9 +19,12 @@
 #include "spode/formats/name_hash.hpp"
 #include "spode/formats/prop.hpp"
 #include "spode/formats/refpack.hpp"
+#include "spode/formats/rw4.hpp"
+#include "spode/formats/rw4_objects.hpp"
 
 using namespace spode::formats;
 using spode::assets::find_part;
+using spode::assets::load_part;
 using spode::assets::Packages;
 using spode::assets::Part;
 using Bytes = std::vector<std::uint8_t>;
@@ -153,6 +158,117 @@ void test_parts(const std::filesystem::path& root) {
   CHECK(message_of(packages, "0xZZ").starts_with("no part is named 0xZZ "));
 }
 
+void put_float(Bytes& out, float value) {
+  std::uint8_t bytes[4];
+  std::memcpy(bytes, &value, 4);
+  out.insert(out.end(), bytes, bytes + 4);
+}
+
+// A model file: a square of two triangles in the plane y = 0, each vertex a
+// position and texture coordinates.
+Rw4File square_model() {
+  Rw4VertexDescription description;
+  description.vertex_size = 20;
+  description.elements = {{0, 0, 2, 0, 0, 0, 0}, {0, 12, 1, 0, 5, 0, 6}};
+  Bytes vertex_data;
+  for (const auto& [x, z] : {std::pair{-1.0f, -1.0f}, {1.0f, -1.0f}, {-1.0f, 1.0f}, {1.0f, 1.0f}}) {
+    for (const float value : {x, 0.0f, z, (x + 1) / 2, (1 - z) / 2}) put_float(vertex_data, value);
+  }
+  Rw4VertexBuffer vertices;
+  vertices.description = 2;
+  vertices.vertex_count = 4;
+  vertices.vertex_size = 20;
+  vertices.data = 0;
+  Rw4IndexBuffer indices;
+  indices.index_count = 6;
+  indices.data = 1;
+  Rw4Mesh mesh;
+  mesh.index_buffer = 4;
+  mesh.triangle_count = 2;
+  mesh.index_count = 6;
+  mesh.vertex_count = 4;
+  mesh.vertex_buffers = {3};
+  Rw4File file;
+  file.types = {kRw4VertexDescription, kRw4VertexBuffer, kRw4IndexBuffer, kRw4Mesh};
+  file.sections = {{kRw4BaseResource, 4, vertex_data},
+                   {kRw4BaseResource, 4, Bytes{0, 0, 1, 0, 2, 0, 2, 0, 1, 0, 3, 0}},
+                   {kRw4VertexDescription, 4, write_rw4_vertex_description(description)},
+                   {kRw4VertexBuffer, 4, write_rw4_vertex_buffer(vertices)},
+                   {kRw4IndexBuffer, 4, write_rw4_index_buffer(indices)},
+                   {kRw4Mesh, 4, write_rw4_mesh(mesh)}};
+  return file;
+}
+
+// A texture file: two by two pixels in A8R8G8B8, red and green above blue and white.
+Rw4File small_texture() {
+  Rw4Raster raster;
+  raster.format = kRasterA8R8G8B8;
+  raster.width = raster.height = 2;
+  raster.mipmap_levels = 1;
+  raster.data = 0;
+  Rw4File file;
+  file.kind = kRw4KindTexture;
+  file.types = {kRw4Raster};
+  file.sections = {{kRw4BaseResource, 4, Bytes{0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255}},
+                   {kRw4Raster, 4, write_rw4_raster(raster)}};
+  return file;
+}
+
+// The texture's package is left in `root` for the tests of the spode
+// executable's view-part command, which run after this one.
+void test_load(const std::filesystem::path& root) {
+  const auto part = [](std::uint32_t model_type, std::uint32_t model, std::uint32_t texture) {
+    PropertyList list;
+    list.properties.push_back(key_property(spode::assets::kPropModelMeshLod0, {model, model_type, 0x77}));
+    if (texture != 0) list.properties.push_back(key_property(spode::assets::kPropSkinpaintDiffuseTexture, {texture, kRw4ResourceType, 0x88}));
+    return write_prop(list);
+  };
+  Rw4File no_raster = small_texture();
+  no_raster.sections.pop_back();
+  no_raster.types.clear();
+  write_package(root / "Data" / "parts.package",
+                {{{kPropResourceType, 0x40, hash_name("square")}, part(kRw4ResourceType, 0xAA, 0xBB)},
+                 {{kPropResourceType, 0x40, hash_name("bare")}, part(kRw4ResourceType, 0xAA, 0)},
+                 {{kPropResourceType, 0x40, hash_name("other_type")}, part(0x00E6BCE5, 0xAA, 0)},
+                 {{kPropResourceType, 0x40, hash_name("no_model")}, part(kRw4ResourceType, 0xA1, 0)},
+                 {{kPropResourceType, 0x40, hash_name("no_texture")}, part(kRw4ResourceType, 0xAA, 0xB1)},
+                 {{kPropResourceType, 0x40, hash_name("empty_texture")}, part(kRw4ResourceType, 0xAA, 0xB2)},
+                 {{kPropResourceType, 0x40, hash_name("texture_as_model")}, part(kRw4ResourceType, 0xAB, 0)},
+                 {{kRw4ResourceType, 0x77, 0xAA}, write_rw4(square_model())},
+                 {{kRw4ResourceType, 0x77, 0xAB}, write_rw4(small_texture())},
+                 {{kRw4ResourceType, 0x88, 0xBB}, write_rw4(small_texture())},
+                 {{kRw4ResourceType, 0x88, 0xB2}, write_rw4(no_raster)}},
+                true);
+  const Packages packages(root);
+  const auto load = [&](const char* name) { return load_part(packages, find_part(packages, name)); };
+
+  const spode::assets::LoadedPart square = load("square");
+  CHECK(square.mesh.vertices.size() == 4 && square.mesh.indices.size() == 6 && square.mesh.has_uvs && !square.mesh.has_normals);
+  CHECK((square.mesh.vertices[3].position == std::array<float, 3>{1, 0, 1}));
+  CHECK((square.mesh.vertices[3].uv == std::array<float, 2>{1, 0}));
+  CHECK(square.texture && square.texture->width == 2 && square.texture->height == 2);
+  CHECK((square.texture->rgba == Bytes{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255}));
+  const spode::assets::LoadedPart bare = load("bare");
+  CHECK(bare.mesh == square.mesh && !bare.texture);
+
+  const auto message = [&](const char* name) -> std::string {
+    try {
+      load(name);
+    } catch (const FormatError&) {
+      return "format error";
+    } catch (const std::runtime_error& error) {
+      return error.what();
+    }
+    return "no error";
+  };
+  CHECK(message("other_type") ==
+        "the part's model (group 0x00000077, instance 0x000000aa) is not an RW4 file but of type 0x00e6bce5, which is not read yet");
+  CHECK(message("no_model") == "the part's model (group 0x00000077, instance 0x000000a1) is not in the packages");
+  CHECK(message("no_texture") == "the part's texture (group 0x00000088, instance 0x000000b1) is not in the packages");
+  CHECK(message("empty_texture") == "format error");
+  CHECK(message("texture_as_model") == "format error");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -161,5 +277,6 @@ int main(int argc, char** argv) {
   std::filesystem::remove_all(root);
   test_packages(root / "packages");
   test_parts(root / "parts");
+  test_load(root / "view");
   return check_result();
 }

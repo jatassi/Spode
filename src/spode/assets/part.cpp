@@ -8,7 +8,10 @@
 #include <vector>
 
 #include "spode/formats/name_hash.hpp"
+#include "spode/formats/format_error.hpp"
 #include "spode/formats/prop.hpp"
+#include "spode/formats/rw4.hpp"
+#include "spode/formats/rw4_objects.hpp"
 
 namespace spode::assets {
 namespace {
@@ -38,7 +41,38 @@ std::optional<formats::ResourceKey> key_property(const formats::PropertyList& li
   return std::nullopt;
 }
 
+// The RW4 file with these IDs; `what` names it in the messages.
+formats::Rw4File read_rw4_resource(const Packages& packages, const formats::ResourceKey& key, const std::string& what) {
+  const std::string ids = " (group " + hex(key.group) + ", instance " + hex(key.instance) + ")";
+  if (key.type != formats::kRw4ResourceType) {
+    throw std::runtime_error("the part's " + what + ids + " is not an RW4 file but of type " + hex(key.type) + ", which is not read yet");
+  }
+  const std::optional<Packages::Resource> resource = packages.find(key);
+  if (!resource) throw std::runtime_error("the part's " + what + ids + " is not in the packages");
+  return formats::read_rw4(resource->bytes);
+}
+
 }  // namespace
+
+LoadedPart load_part(const Packages& packages, const Part& part) {
+  LoadedPart loaded;
+  loaded.mesh = read_part_mesh(read_rw4_resource(packages, part.model, "model"));
+  if (part.diffuse_texture) {
+    const formats::Rw4File file = read_rw4_resource(packages, *part.diffuse_texture, "texture");
+    for (const formats::Rw4Section& section : file.sections) {
+      if (section.type != formats::kRw4Raster) continue;
+      const formats::Rw4Raster raster = formats::read_rw4_raster(section.data);
+      const auto pixels = formats::rw4_referenced_section(file, raster.data);
+      if (!pixels || file.sections[*pixels].type != formats::kRw4BaseResource) {
+        throw formats::FormatError("part: the texture's pixels are not in a buffer");
+      }
+      loaded.texture = formats::decode_raster(raster, file.sections[*pixels].data);
+      break;
+    }
+    if (!loaded.texture) throw formats::FormatError("part: the texture's file holds no texture");
+  }
+  return loaded;
+}
 
 Part find_part(const Packages& packages, std::string_view name) {
   std::optional<std::uint32_t> wanted_group;
