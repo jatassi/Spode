@@ -95,9 +95,9 @@ std::vector<Case> cases() {
       op(Opcode::kSub, {rd(2), r(1), c(0)}),                                 // r2 = (0.75, 1.25, 1.34375, -2.75)
       // r2 * c2 = (0.075, 0.25, 0.403125, -1.1), plus c2.wzyx = (0.4, 0.3, 0.2, 0.1), clamped
       op(Opcode::kMad, {rd(3, 0xF, 1), r(2), c(2), c(2, swizzle(3, 2, 1, 0))}),   // r3 = (0.475, 0.55, 0.603125, 0)
-      op(Opcode::kMov, {rd(3, kMaskW), c(1, kW, kAbs)}),                     // r3.w = |-1| = 1
+      op(Opcode::kAdd, {rd(3, kMaskW), r(3, kW), c(3, kZ, kAbs)}),           // r3.w = 0 + |-0.5| = 0.5
       op(Opcode::kMov, {color, r(3)}),
-  }), {0.475f, 0.55f, 0.603125f, 1.0f}});
+  }), {0.475f, 0.55f, 0.603125f, 0.5f}});
 
   all.push_back({"pixel products and choices", plain_vertex_shader(), pixel_shader({
       op(Opcode::kDp3, {rd(0, kMaskX), v0, c(2)}),                           // 0.05 + 0.05 + 0.225 = 0.325
@@ -107,10 +107,10 @@ std::vector<Case> cases() {
       op(Opcode::kCmp, {rd(1), c(3), c(0), c(2)}),                           // c3 = (3, 0, -0.5, 0.6): r1 = (0.5, 0.25, 0.3, 1)
       // c0 * (r1 - r0) + r0 = (0.5 * 0.175 + 0.325, 0.25 * -0.475 + 0.725, 0.75 * -0.2 + 0.5, 1 * 0.75 + 0.25)
       op(Opcode::kLrp, {rd(2), c(0), r(1), r(0)}),                           // r2 = (0.4125, 0.60625, 0.35, 1)
-      op(Opcode::kMin, {rd(3), r(2), c(0)}),                                 // r3 = (0.4125, 0.25, 0.35, 1)
-      op(Opcode::kMax, {rd(3), r(3), c(2, kW)}),                             // r3 = (0.4125, 0.4, 0.4, 1)
-      op(Opcode::kMov, {color, r(3)}),
-  }), {0.4125f, 0.4f, 0.4f, 1.0f}});
+      op(Opcode::kMin, {rd(2, kMaskW), r(2), c(2, kW)}),                     // min(1, 0.4) = 0.4
+      op(Opcode::kMax, {rd(2, kMaskW), r(2), c(3, kW)}),                     // max(0.4, 0.6) = 0.6
+      op(Opcode::kMov, {color, r(2)}),
+  }), {0.4125f, 0.60625f, 0.35f, 0.6f}});
 
   all.push_back({"pixel functions", plain_vertex_shader(), pixel_shader({
       def(20, 3.0f, 0.0f, 4.0f, 2.5f),
@@ -146,32 +146,32 @@ std::vector<Case> cases() {
       op(Opcode::kMov, {dst(R::kOutput, 1), r(4)}),
   }), plain_pixel_shader(), {0.25f, 0.046875f, 0.8660254f, 0.5f}});
 
-  const std::uint32_t a0 = src(R::kAddressOrTexture, 0), aL = src(R::kLoop, 0);
+  const std::uint32_t a0x = src(R::kAddressOrTexture, 0, kX), a0y = src(R::kAddressOrTexture, 0, kY), aL = src(R::kLoop, 0);
   all.push_back({"vertex loops, branches and relative addressing", vertex_shader({
-      op(Opcode::kDefI, {dst(R::kConstInt, 0), 3, 0, 1, 0}),                 // three times, aL from 0 in steps of 1
+      op(Opcode::kDefI, {dst(R::kConstInt, 0), 2, 1, 2, 0}),                 // twice, aL from 1 in steps of 2
       op(Opcode::kDefI, {dst(R::kConstInt, 1), 2, 0, 0, 0}),                 // twice
       op(Opcode::kMov, {rd(0), c(3, kY)}),                                   // r0 = 0
       op(Opcode::kLoop, {aL, src(R::kConstInt, 0)}),
-      op(Opcode::kAdd, {rd(0), r(0), c(10) | kRelative, aL}),                // c10 + c11 + c12 = (0.6, 0.75, 0, 1.5)
+      op(Opcode::kAdd, {rd(0), r(0), c(9) | kRelative, aL}),                 // c[1 + 9] + c[3 + 9] = (0.4, 0.5, 0, 1)
       op(Opcode::kEndLoop),
       op(Opcode::kRep, {src(R::kConstInt, 1)}),
-      op(Opcode::kMul, {rd(0, kMaskW), r(0, kW), c(0, kX)}),                 // 1.5 * 0.5 * 0.5 = 0.375
+      op(Opcode::kMul, {rd(0, kMaskW), r(0, kW), c(0, kX)}),                 // 1 * 0.5 * 0.5 = 0.25
       op(Opcode::kEndRep),
       op(Opcode::kMovA, {dst(R::kAddressOrTexture, 0), c(4)}),               // a0 = (1, 2, 3, 4)
       op(Opcode::kMovA, {dst(R::kAddressOrTexture, 0, kMaskX), c(5)}),       // a0.x = round(2.6) = 3
-      op(Opcode::kIfC, {r(0, kX), c(0, kX)}, 3),                             // 0.6 >= 0.5: yes
-      op(Opcode::kMov, {rd(0, kMaskZ), c(10, kY) | kRelative, a0 | (kX << 16)}),   // c[3 + 10].y = 0.125
+      op(Opcode::kIfC, {r(0, kX), c(0, kX)}, 4),                             // 0.4 < 0.5: yes
+      op(Opcode::kMov, {rd(0, kMaskZ), c(10, kY) | kRelative, a0x}),         // c[3 + 10].y = 0.125
       op(Opcode::kElse),
       op(Opcode::kMov, {rd(0, kMaskZ), c(0, kW)}),
       op(Opcode::kEndIf),
-      op(Opcode::kIfC, {r(0, kX), c(0, kX)}, 4),                             // 0.6 < 0.5: no
+      op(Opcode::kIfC, {r(0, kX), c(0, kX)}, 3),                             // 0.4 >= 0.5: no
       op(Opcode::kMov, {rd(0, kMaskY), c(0, kW)}),
       op(Opcode::kElse),
-      // 0.75 - c[a0.y + 0].y = 0.75 - c2.y = 0.55
-      op(Opcode::kAdd, {rd(0, kMaskY), r(0, kY), c(0, kY, kNegate) | kRelative, a0 | (kY << 16)}),
+      // 0.5 - c[a0.y + 0].y = 0.5 - c2.y = 0.3
+      op(Opcode::kAdd, {rd(0, kMaskY), r(0, kY), c(0, kY, kNegate) | kRelative, a0y}),
       op(Opcode::kEndIf),
       op(Opcode::kMov, {dst(R::kOutput, 1), r(0)}),
-  }), plain_pixel_shader(), {0.6f, 0.55f, 0.125f, 0.375f}});
+  }), plain_pixel_shader(), {0.4f, 0.3f, 0.125f, 0.25f}});
 
   all.push_back({"2D texture, plain and projected", plain_vertex_shader(), pixel_shader({
       def(20, 0.75f, 0.25f, 0.0f, 2.0f),   // the top right texel: green
@@ -193,6 +193,7 @@ std::vector<Case> cases() {
       op(Opcode::kMov, {color, r(1)}),
   }), {0.8f, 0.6f, 0.4f, 0.2f}});
 
+  // The translator's rule, which its header gives: any of the four components. Direct3D's reference names three.
   all.push_back({"texkill", plain_vertex_shader(), pixel_shader({
       op(Opcode::kMov, {rd(0), c(1)}),                                       // (2, 4, 0.125, -1): only w is negative
       op(Opcode::kTexKill, {rd(0)}),

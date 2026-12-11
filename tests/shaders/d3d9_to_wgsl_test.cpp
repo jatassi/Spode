@@ -210,7 +210,9 @@ void test_rejects() {
   CHECK(rejects(ps(3, 0), {color, op(Opcode::kDefB, {dst(R::kConstBool, 0), 1})}));
   // A register with two usages, as model 3 allows: dcl_texcoord0 o1.xy with dcl_texcoord1 o1.zw.
   CHECK(rejects(vs(3, 0), {position, dcl(dst(R::kOutput, 1, 0x3), 5, 0), dcl(dst(R::kOutput, 1, 0xC), 5, 1), write}));
-  CHECK(rejects(vs(3, 0), {dcl(dst(R::kOutput, 1), 5, 0), dcl(dst(R::kOutput, 1), 0), write}));
+  const Tokens write_o1 = op(Opcode::kMov, {dst(R::kOutput, 1), src(R::kConst, 0)});
+  CHECK(!rejects(vs(3, 0), {dcl(dst(R::kOutput, 1), 0), write_o1}));
+  CHECK(rejects(vs(3, 0), {dcl(dst(R::kOutput, 1), 5, 0), dcl(dst(R::kOutput, 1), 0), write_o1}));
   CHECK(rejects(ps(3, 0), {dcl(dst(R::kInput, 0, 0x3), 5, 0), dcl(dst(R::kInput, 0, 0xC), 5, 1), color}));
   // A second else, a write to a0 that is not a plain mova, and a color written by a vertex shader.
   const Tokens if_greater = op(Opcode::kIfC, {src(R::kConst, 0), src(R::kConst, 1)}, 1);
