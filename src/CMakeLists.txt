@@ -17,7 +17,7 @@ target_sources(spode_core PRIVATE spode/formats/rw4.cpp spode/formats/rw4_object
 target_sources(spode_core PRIVATE spode/assets/part_mesh.cpp)
 target_sources(spode_core PRIVATE spode/formats/spore_model.cpp)
 target_sources(spode_core PRIVATE spode/formats/adventure_model.cpp)
-target_sources(spode_core PRIVATE spode/shaders/d3d9_bytecode.cpp)
+target_sources(spode_core PRIVATE spode/shaders/d3d9_bytecode.cpp spode/shaders/d3d9_to_wgsl.cpp)
 target_sources(spode_core PRIVATE spode/formats/raster_pixels.cpp)
 target_include_directories(spode_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(spode_core PRIVATE spode/assets/packages.cpp spode/assets/part.cpp)
