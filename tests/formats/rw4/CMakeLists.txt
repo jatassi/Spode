@@ -1,6 +1,9 @@
 add_executable(spode_rw4_test rw4_test.cpp)
 target_link_libraries(spode_rw4_test PRIVATE spode_core spode_warnings)
 add_test(NAME rw4 COMMAND spode_rw4_test)
+add_executable(spode_rw4_objects_test rw4_objects_test.cpp)
+target_link_libraries(spode_rw4_objects_test PRIVATE spode_core spode_warnings)
+add_test(NAME rw4_objects COMMAND spode_rw4_objects_test)
 
 # The RW4 round-trip tool, run on packages that a helper writes into the build tree.
 add_executable(spode_make_sample_rw4_packages make_sample_rw4_packages.cpp)
