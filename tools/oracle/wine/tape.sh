@@ -3,7 +3,10 @@
 # usage: tape.sh record|replay <tape file> <output folder, outside any repository>
 # env:   SLOW=<whole-number wait multiplier> for record; NULL_D3D9=1 renders nothing;
 #        TSC_SITES=<private file of rdtsc addresses>; FAST=1 skips the game's own sleeps;
-#        ADDRS=<private address file> prints the game mode at the end
+#        ADDRS=<private address file> prints the game mode at the end;
+#        D3D9_HASH=1 writes a per-frame hash log, frames.log, with harness/d3d9hash built into
+#        SporebinEP1; add CALLS=<first>-<last> for a per-call log of those frames. With
+#        NULL_D3D9=1 as well, harness/nulld3d9 goes into SporebinEP1/null instead.
 # A replay leaves the game running at the end; stop it with `wineserver -k`.
 # Needs harness/shim built into SporebinEP1 as dinput8.dll (harness/shim/README.md).
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -12,13 +15,16 @@ MODE="${1:?usage: tape.sh record|replay <tape file> <output folder>}"
 TAPE="${2:?tape file}"; OUT="${3:?output folder}"
 S="${SLOW:-1}"
 [ "$MODE" = record ] || [ "$MODE" = replay ] || { echo "the mode is record or replay"; exit 1; }
-[ -z "$NULL_D3D9" ] || [ -f "$GAME_DIR/SporebinEP1/d3d9.dll" ] || { echo "build harness/nulld3d9 into $GAME_DIR/SporebinEP1 first"; exit 1; }
+[ -z "$NULL_D3D9$D3D9_HASH" ] || [ -f "$GAME_DIR/SporebinEP1/d3d9.dll" ] || { echo "build harness/nulld3d9 or harness/d3d9hash into $GAME_DIR/SporebinEP1 first"; exit 1; }
+[ -z "$NULL_D3D9" ] || [ -z "$D3D9_HASH" ] || [ -f "$GAME_DIR/SporebinEP1/null/d3d9.dll" ] || { echo "build harness/nulld3d9 into $GAME_DIR/SporebinEP1/null first"; exit 1; }
 [ -f "$GAME_DIR/SporebinEP1/dinput8.dll" ] || { echo "build harness/shim into $GAME_DIR/SporebinEP1 first"; exit 1; }
 mkdir -p "$OUT" "$(dirname "$TAPE")"
 OUT=$(cd "$OUT" && pwd); TAPE="$(cd "$(dirname "$TAPE")" && pwd)/$(basename "$TAPE")"
 [ "$MODE" = replay ] && [ ! -r "$TAPE" ] && { echo "cannot read $TAPE"; exit 1; }
 rm -f "$TAPE.stop" "$OUT/shim.log"; [ "$MODE" = record ] && rm -f "$TAPE"
-export WINEDEBUG="${WINEDEBUG:-err+all,fixme-all}" WINEDLLOVERRIDES="mscoree,mshtml=;dinput8=n,b${NULL_D3D9:+;d3d9=n}"
+export WINEDEBUG="${WINEDEBUG:-err+all,fixme-all}" WINEDLLOVERRIDES="mscoree,mshtml=;dinput8=n,b${NULL_D3D9:+;d3d9=n}${D3D9_HASH:+;d3d9=n,b}"
+[ -z "$D3D9_HASH" ] || export SPODE_D3D9_LOG="$(winepath -w "$OUT/frames.log")" SPODE_D3D9_CALLS="$CALLS"
+[ -z "$D3D9_HASH" ] || [ -z "$NULL_D3D9" ] || export SPODE_D3D9_REAL="$(winepath -w "$GAME_DIR/SporebinEP1/null/d3d9.dll")"
 export SPODE_SHIM="$MODE" SPODE_TAPE="$(winepath -w "$TAPE")" SPODE_SHIM_LOG="$(winepath -w "$OUT/shim.log")"
 [ -z "$TSC_SITES" ] || [ -r "$TSC_SITES" ] || { echo "cannot read $TSC_SITES"; exit 1; }
 [ -n "$ADDRS" ] && export ADDRS="$(cd "$(dirname "$ADDRS")" && pwd)/$(basename "$ADDRS")"
