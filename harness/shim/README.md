@@ -11,7 +11,13 @@ the tape; in replay mode it feeds the tape back. Measurements are in
   `GetSystemTimeAsFileTime`, `GetSystemTime`, `_time64` and `_time32` read one virtual clock. The
   clock moves by the tick's `dt_ns` at every presented frame, by the length of a sleep the main
   thread asks for, and by 100 ns on every read, so code that waits for time to pass gets there.
-  The calendar starts at a fixed date.
+  The calendar starts at a fixed date. Only the game executable's own imports are redirected;
+  libraries it loads still see the real clock.
+
+  This departs from the tape format, which says the clock moves only at the start of a tick. The
+  game waits on the clock in loops, before its first frame and in its frame limiter, and would
+  never leave them if time stood still inside a tick. A tick therefore lasts at least its
+  `dt_ns`, and longer when the game reads the clock or sleeps enough to pass it.
 - **Frames.** A tick is one presented frame. The shim finds the frame boundary by wrapping
   `IDirect3DDevice9::Present`, whichever Direct3D 9 is loaded.
 - **Input.** In record mode, keyboard and mouse messages the game takes from its queue go on the
@@ -33,7 +39,9 @@ the tape; in replay mode it feeds the tape back. Measurements are in
   imports, and passes the one DirectInput call through. That is the slot the ModAPI loader uses
   itself, so the two cannot be installed together as built.
 - DirectInput devices are not virtualized. Nothing on the tested route reads them.
-- Double clicks are taped as presses. Focus, resize and close events are not replayed.
+- Double clicks are taped as presses. Focus, resize and close events are not replayed. The two
+  extra mouse buttons, the horizontal wheel and system and dead-key characters are not taped. A
+  character outside the 16-bit range arrives as two halves, and both are dropped.
 - The tape's install and user-data hashes and its locale are left empty.
 - It was run under Wine only.
 
@@ -59,5 +67,5 @@ Under Wine, add `dinput8=n,b` to `WINEDLLOVERRIDES`. `tools/oracle/wine/tape.sh`
 | `SPODE_SHIM_SEED` | Record: the seed stored in the tape. Default 1. |
 | `SPODE_SHIM_TICKS` | Record: stop after this many ticks. Without it, recording stops when a file named like the tape plus `.stop` appears. The shim then writes the tape and ends the game. |
 | `SPODE_SHIM_FAST` | `1` skips the sleeps the game's main thread asks for. |
-| `SPODE_SHIM_EXIT` | Replay: `1` ends the game when the tape ends. Otherwise the game keeps running with live input still dropped. |
+| `SPODE_SHIM_EXIT` | Replay: `1` ends the game when the tape ends. Otherwise the game keeps running on the last tick's `dt_ns`, with live input still dropped. |
 | `SPODE_SHIM_SKIP` | Comma-separated function names to leave unhooked, for finding a hook that upsets the game. |

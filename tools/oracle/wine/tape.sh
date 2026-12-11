@@ -4,12 +4,15 @@
 # env:   SLOW=<whole-number wait multiplier> for record; NULL_D3D9=1 renders nothing;
 #        TSC_SITES=<private file of rdtsc addresses>; FAST=1 skips the game's own sleeps;
 #        ADDRS=<private address file> prints the game mode at the end
+# A replay leaves the game running at the end; stop it with `wineserver -k`.
 # Needs harness/shim built into SporebinEP1 as dinput8.dll (harness/shim/README.md).
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/env.sh"
 MODE="${1:?usage: tape.sh record|replay <tape file> <output folder>}"
 TAPE="${2:?tape file}"; OUT="${3:?output folder}"
 S="${SLOW:-1}"
+[ "$MODE" = record ] || [ "$MODE" = replay ] || { echo "the mode is record or replay"; exit 1; }
+[ -z "$NULL_D3D9" ] || [ -f "$GAME_DIR/SporebinEP1/d3d9.dll" ] || { echo "build harness/nulld3d9 into $GAME_DIR/SporebinEP1 first"; exit 1; }
 [ -f "$GAME_DIR/SporebinEP1/dinput8.dll" ] || { echo "build harness/shim into $GAME_DIR/SporebinEP1 first"; exit 1; }
 mkdir -p "$OUT" "$(dirname "$TAPE")"
 OUT=$(cd "$OUT" && pwd); TAPE="$(cd "$(dirname "$TAPE")" && pwd)/$(basename "$TAPE")"

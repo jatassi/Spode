@@ -39,7 +39,7 @@ bool g_fast = false, g_exit_at_end = false;
 constexpr std::uint64_t kQueryStep = 100;
 std::uint64_t g_now_ns = 0, g_tick_end_ns = 0;
 DWORD g_main_thread = 0;
-unsigned g_time_calls = 0, g_tsc_calls = 0, g_threads_started = 0, g_delivered = 0, g_thread_ordinal = 0;
+unsigned g_time_calls = 0, g_tsc_calls = 0, g_threads_started = 0, g_delivered = 0, g_unreplayed = 0, g_thread_ordinal = 0;
 
 // Input state as the tape describes it. The game's polling calls are answered from here.
 HWND g_window = nullptr;
@@ -171,15 +171,17 @@ bool to_event(const MSG& m, tp::Event& out) {
         out = tp::MouseWheel{GET_WHEEL_DELTA_WPARAM(m.wParam), p.x, p.y};
         return true;
     }
-    case WM_KEYDOWN: case WM_SYSKEYDOWN:
-        out = tp::Key{(m.lParam >> 30) & 1 ? tp::KeyAction::Repeat : tp::KeyAction::Down,
-                      static_cast<std::uint16_t>(m.wParam), static_cast<std::uint16_t>((m.lParam >> 16) & 0x1FF)};
+    case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_KEYUP: case WM_SYSKEYUP: {
+        bool up = m.message == WM_KEYUP || m.message == WM_SYSKEYUP;
+        auto scancode = static_cast<std::uint16_t>(((m.lParam >> 16) & 0xFF) | ((m.lParam >> 24) & 1 ? 0xE000 : 0));
+        out = tp::Key{up ? tp::KeyAction::Up : (m.lParam >> 30) & 1 ? tp::KeyAction::Repeat : tp::KeyAction::Down,
+                      static_cast<std::uint16_t>(m.wParam), scancode};
         return true;
-    case WM_KEYUP: case WM_SYSKEYUP:
-        out = tp::Key{tp::KeyAction::Up, static_cast<std::uint16_t>(m.wParam),
-                      static_cast<std::uint16_t>((m.lParam >> 16) & 0x1FF)};
+    }
+    case WM_CHAR:
+        if (m.wParam >= 0xD800 && m.wParam <= 0xDFFF) return false;   // half of a pair; the tape cannot hold it
+        out = tp::Char{static_cast<std::uint32_t>(m.wParam)};
         return true;
-    case WM_CHAR: out = tp::Char{static_cast<std::uint32_t>(m.wParam)}; return true;
     default: return false;
     }
 }
@@ -190,7 +192,7 @@ WPARAM mouse_keys() {
            (g_keys[VK_CONTROL] ? MK_CONTROL : 0);
 }
 
-bool to_message(const tp::Event& event, MSG& m) {   // call after apply(event)
+bool to_message(const tp::Event& event, MSG& m) {   // reads the input state; see build()
     m = MSG{};
     m.hwnd = g_window;
     m.time = static_cast<DWORD>(g_now_ns / 1'000'000);
@@ -210,7 +212,7 @@ bool to_message(const tp::Event& event, MSG& m) {   // call after apply(event)
         bool sys = k->vk == VK_MENU || g_keys[VK_MENU];
         m.message = sys ? (up ? WM_SYSKEYUP : WM_SYSKEYDOWN) : (up ? WM_KEYUP : WM_KEYDOWN);
         m.wParam = k->vk;
-        m.lParam = 1 | (LPARAM{k->scancode} << 16) | (up ? 0xC0000000 : k->action == tp::KeyAction::Repeat ? 0x40000000 : 0);
+        m.lParam = 1 | (LPARAM{k->scancode & 0xFF} << 16) | ((k->scancode & 0xFF00) == 0xE000 ? 0x01000000 : 0) | (up ? 0xC0000000 : k->action == tp::KeyAction::Repeat ? 0x40000000 : 0);
     } else if (auto* c = std::get_if<tp::Char>(&event)) {
         m.message = WM_CHAR, m.wParam = c->codepoint, m.lParam = 1;
     } else {
@@ -219,24 +221,39 @@ bool to_message(const tp::Event& event, MSG& m) {   // call after apply(event)
     return true;
 }
 
+// Builds the message for a taped event as it will look once the event has happened. Without
+// `commit` the input state is put back, for a caller that only looks.
+bool build(const tp::Event& event, MSG& m, bool commit) {
+    POINT cursor = g_cursor;
+    bool keys[256];
+    std::memcpy(keys, g_keys, sizeof keys);
+    apply(event);
+    bool usable = to_message(event, m);
+    if (!commit) g_cursor = cursor, std::memcpy(g_keys, keys, sizeof keys);
+    return usable;
+}
+
 BOOL peek(BOOL (WINAPI* real)(MSG*, HWND, UINT, UINT, UINT), MSG* m, HWND window, UINT lo, UINT hi, UINT flags) {
-    if (g_mode == Mode::Replay && !g_replay_done && g_window) {
+    if (g_mode == Mode::Replay && g_window) {
         Guard guard;
         while (!g_queue.empty()) {
             tp::Event event = g_queue.front();
             MSG made;
-            bool usable = to_message(event, made) && (window == nullptr || window == g_window);
-            if (usable && (lo || hi) && (made.message < lo || made.message > hi)) return real(m, window, lo, hi, flags);
-            if (flags & PM_REMOVE) g_queue.pop_front(), apply(event), ++g_delivered;
-            if (!usable) continue;
-            to_message(event, *m);   // again, now that the state includes this event
+            if (!build(event, made, false)) {   // focus, resize or close: nothing to hand over
+                g_queue.pop_front(), apply(event), ++g_unreplayed;
+                continue;
+            }
+            // Not what this caller asked for: leave it queued for a later call.
+            if ((window && window != g_window) || ((lo || hi) && (made.message < lo || made.message > hi))) break;
+            if (flags & PM_REMOVE) g_queue.pop_front(), build(event, made, true), ++g_delivered;
+            *m = made;
             return TRUE;
         }
     }
     for (;;) {
         BOOL got = real(m, window, lo, hi, flags);
         if (!got) return FALSE;
-        if (g_mode == Mode::Replay && !g_replay_done && is_input(m->message)) {   // live input is not part of the tape
+        if (g_mode == Mode::Replay && is_input(m->message)) {   // live input is not part of the tape
             if (!(flags & PM_REMOVE)) real(m, m->hwnd, m->message, m->message, PM_REMOVE);
             continue;
         }
@@ -326,13 +343,14 @@ void on_frame() {   // after each presented frame: close the tick and open the n
         g_tape.ticks.push_back(g_current);
     } else if (!g_replay_done) {
         if (!g_queue.empty()) logf("tick %zu: %zu events were not taken\n", g_tick, g_queue.size());
+        if (g_unreplayed) logf("tick %zu: %u events have no message and were skipped\n", g_tick, g_unreplayed);
         for (const tp::Event& event : g_queue) apply(event);
         g_queue.clear();
     }
     logf("tick %zu events %zu time-calls %u tsc %u threads %u late %d\n", g_tick,
          g_mode == Mode::Record ? g_current.events.size() : static_cast<std::size_t>(g_delivered), g_time_calls,
          g_tsc_calls, g_threads_started, g_now_ns > g_tick_end_ns ? 1 : 0);
-    g_time_calls = g_tsc_calls = g_threads_started = g_delivered = 0;
+    g_time_calls = g_tsc_calls = g_threads_started = g_delivered = g_unreplayed = 0;
     ++g_tick;
     if (g_mode == Mode::Record) {
         bool stop = g_record_ticks && g_tick >= g_record_ticks;
@@ -447,6 +465,7 @@ void start() {
         g_record_ticks = std::strtoull(env("SPODE_SHIM_TICKS").c_str(), nullptr, 10);
         g_tape.initial.rng_seed = env("SPODE_SHIM_SEED").empty() ? 1 : std::strtoull(env("SPODE_SHIM_SEED").c_str(), nullptr, 10);
         g_tape.initial.start_unix_ms = 1'228'953'600'000;   // 2008-12-11, a fixed date for every recording
+        g_current.dt_ns = g_record_dt_ns;
     } else {
         std::vector<std::uint8_t> bytes;
         std::string error = "cannot open the tape";
@@ -464,6 +483,7 @@ void start() {
         g_queue.assign(g_tape.ticks[0].events.begin(), g_tape.ticks[0].events.end());
         g_record_dt_ns = g_tape.ticks.back().dt_ns;   // the step to keep using after the tape ends
     }
+    g_tick_end_ns = g_mode == Mode::Record ? g_record_dt_ns : g_tape.ticks[0].dt_ns;   // tick 0 has a length too
     logf("mode %s, seed %llu\n", mode.c_str(), static_cast<unsigned long long>(g_tape.initial.rng_seed));
     hook("winmm.dll", "timeGetTime", reinterpret_cast<void*>(my_timeGetTime));
     hook("kernel32.dll", "GetTickCount", reinterpret_cast<void*>(my_GetTickCount));
