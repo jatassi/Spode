@@ -63,6 +63,8 @@ for tool in mull-runner cmake ninja python3 "$CXX"; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 export CXX
+# The repository's path as a regular expression that matches only itself, for Mull and for YAML.
+ROOT_PATTERN="$(printf '%s' "$ROOT" | sed -e 's/[][\\.^$*+?(){}|]/\\&/g' -e "s/'/''/g")"
 # The plugin reads its configuration by path from inside the build directory.
 mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)" || die "cannot create the output directory $OUT"
 
@@ -83,7 +85,7 @@ for target in "${TARGETS[@]}"; do
     echo "mutators:"
     echo "  - cxx_all"
     echo "includePaths:"
-    for source in $sources; do echo "  - ^$ROOT/$source\$"; done
+    for source in $sources; do echo "  - '^$ROOT_PATTERN/${source//\'/\'\'}\$'"; done
   } >"$config.new"
   if cmp -s "$config.new" "$config"; then
     rm -f "$config.new"
@@ -98,9 +100,13 @@ for target in "${TARGETS[@]}"; do
     cmake -S "$ROOT" -B "$dir/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug >"$dir/build.log" 2>&1 &&
     cmake --build "$dir/build" --target "$test_program" >>"$dir/build.log" 2>&1 ||
     { tail -n 20 "$dir/build.log" >&2; die "$target: the build failed; the whole log is $dir/build.log"; }
-  # Without its configuration the plugin only warns and mutates with its defaults.
-  ! grep -q "Failed to read config" "$dir/build.log" ||
-    die "$target: the Mull plugin could not read $config; see $dir/build.log"
+  # When the plugin cannot read its configuration or a pattern in it, it only warns and mutates
+  # something else. The build is removed so that the next run compiles, and warns, again.
+  if grep -q -F "[warning]" "$dir/build.log"; then
+    grep -F "[warning]" "$dir/build.log" | sort -u | head -n 5 >&2
+    rm -rf "$dir/build"
+    die "$target: the Mull plugin warned while it compiled; the whole log is $dir/build.log"
+  fi
   program="$(find "$dir/build" -type f -name "$test_program" -perm -u+x | head -n 1)"
   [ -n "$program" ] || die "$target: the build produced no $test_program"
 
@@ -123,20 +129,28 @@ for target in "${TARGETS[@]}"; do
     { tail -n 20 "$dir/mull.log" >&2; die "$target: mull-runner failed; the whole log is $dir/mull.log"; }
   [ -s "$dir/report.sqlite" ] || die "$target: mull-runner wrote no report; see $dir/mull.log"
 
-  python3 - "$target" "$dir/report.sqlite" "$MIN" <<'PY'
+  python3 - "$target" "$dir/report.sqlite" "$MIN" "$ROOT" $sources <<'PY'
+import re
 import sqlite3
 import sys
 
-target, report, minimum = sys.argv[1:4]
+target, report, minimum, root = sys.argv[1:5]
+sources = [re.compile(re.escape(root) + "/" + pattern) for pattern in sys.argv[5:]]
 # The execution_status codes Mull 0.39 writes for a mutant that was run: 1 when the test program
 # exited with a nonzero status or died from a signal, 2 when it passed, 3 when it ran out of time.
 KILLED = {1: "failed or crashed", 3: "timed out"}
 SURVIVED = {2: "survived"}
-counts = dict(sqlite3.connect(report).execute("SELECT execution_status, COUNT(*) FROM mutant GROUP BY 1"))
+database = sqlite3.connect(report)
+counts = dict(database.execute("SELECT execution_status, COUNT(*) FROM mutant GROUP BY 1"))
+# The rate is only the target's if every mutant is in one of the target's source files.
+stray = sorted(name for (name,) in database.execute("SELECT DISTINCT filename FROM mutant")
+               if not any(source.fullmatch(name or "") for source in sources))
 unknown = sorted(set(counts) - set(KILLED) - set(SURVIVED))
 total = sum(counts.values())
 problem = ""
-if unknown:
+if stray:
+    problem = f"the report has mutants outside the target's source files, in {', '.join(stray)}"
+elif unknown:
     problem = f"the report has mutants with unexpected status codes {unknown}"
 elif total == 0:
     problem = "Mull found no mutants; check the source patterns in targets.txt"
