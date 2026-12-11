@@ -122,13 +122,23 @@ void test_camera() {
   // Looking from above the horizontal, a higher point is still higher.
   CHECK(project(part_camera(mesh, {0, 0.5f}, 1), {0, 10, 0.5f})[1] > 0);
 
-  // A mesh with nothing in it, and one that is a single point, still get a
-  // camera whose numbers are finite.
+  // A pitch past straight up is held just short of it: the camera does not
+  // go over the top, where the picture would turn upside down.
+  const std::array<float, 4> held = project(part_camera(mesh, {0, 2.0f}, 1), {0, 10, 0.5f});
+  const std::array<float, 4> steep = project(part_camera(mesh, {0, 1.5533f}, 1), {0, 10, 0.5f});
+  for (std::size_t i = 0; i < 4; ++i) CHECK(near(held[i], steep[i]));
+
+  // A mesh with nothing in it, and one that is a single point away from the
+  // origin, still get a camera whose numbers are finite; the point is in the
+  // middle of the picture.
   PartMesh point;
+  point.vertices.resize(1);
+  point.vertices[0].position = {3, -4, 5};
   for (const PartMesh& odd : {PartMesh{}, point}) {
     for (const float value : part_camera(odd, {0.3f, 0.3f}, 1).model_to_clip) CHECK(std::isfinite(value));
-    point.vertices.resize(1);
   }
+  const std::array<float, 4> seen = project(part_camera(point, {0.3f, 0.3f}, 1), {3, -4, 5});
+  CHECK(near(seen[0], 0) && near(seen[1], 0) && seen[3] > 0);
 }
 
 // The pixel at (x, y) as 0xRRGGBBAA.
