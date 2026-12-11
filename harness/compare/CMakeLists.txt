@@ -1,4 +1,4 @@
-add_library(spode_compare STATIC audio.cpp image.cpp)
+add_library(spode_compare STATIC audio.cpp image.cpp thresholds.cpp)
 target_include_directories(spode_compare PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(spode_compare PRIVATE spode_warnings)
 
@@ -9,4 +9,17 @@ if(BUILD_TESTING)
   add_executable(spode_compare_audio_test audio_test.cpp)
   target_link_libraries(spode_compare_audio_test PRIVATE spode_compare spode_warnings)
   add_test(NAME compare_audio COMMAND spode_compare_audio_test)
+  add_executable(spode_compare_thresholds_test thresholds_test.cpp)
+  target_link_libraries(spode_compare_thresholds_test PRIVATE spode_compare spode_warnings)
+  add_test(NAME compare_thresholds COMMAND spode_compare_thresholds_test)
+
+  # Once the operator has approved a thresholds file, the known small and
+  # large changes of the image and audio tests are judged against it.
+  set(thresholds ${PROJECT_SOURCE_DIR}/gates/perceptual-thresholds.txt)
+  if(EXISTS ${thresholds})
+    add_test(NAME compare_image_thresholds COMMAND spode_compare_image_test ${thresholds})
+    add_test(NAME compare_audio_thresholds COMMAND spode_compare_audio_test ${thresholds})
+  else()
+    message(STATUS "No ${thresholds}: known changes are not judged against thresholds")
+  endif()
 endif()
