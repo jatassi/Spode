@@ -7,6 +7,9 @@
 #        D3D9_HASH=1 writes a per-frame hash log, frames.log, with harness/d3d9hash built into
 #        SporebinEP1; add CALLS=<first>-<last> for a per-call log of those frames. With
 #        NULL_D3D9=1 as well, harness/nulld3d9 goes into SporebinEP1/null instead.
+# The game rewrites its saved data on every run and starts differently for it. A recording
+# keeps a copy of the data it started from in <tape file>.userdata.tar, and a replay puts that
+# copy back first.
 # A replay leaves the game running at the end; stop it with `wineserver -k`.
 # Needs harness/shim built into SporebinEP1 as dinput8.dll (harness/shim/README.md).
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -32,6 +35,14 @@ export SPODE_SHIM="$MODE" SPODE_TAPE="$(winepath -w "$TAPE")" SPODE_SHIM_LOG="$(
 [ -n "$FAST" ] && export SPODE_SHIM_FAST=1
 cd "$GAME_DIR/SporebinEP1" || exit 1
 wineserver -k 2>/dev/null; sleep 1
+DATA="$WINEPREFIX/drive_c/users/$(id -un)/AppData/Roaming/Spore"
+if [ "$MODE" = record ]; then
+  mkdir -p "$DATA" && tar -C "$DATA" -cf "$TAPE.userdata.tar" .
+elif [ -r "$TAPE.userdata.tar" ]; then
+  rm -rf "$DATA" && mkdir -p "$DATA" && tar -C "$DATA" -xpf "$TAPE.userdata.tar"
+else
+  echo "no $TAPE.userdata.tar: the game starts from the data its last run left, and replays may differ"
+fi
 setsid nohup wine SporeApp.exe -w -r:1280x720 >"$OUT/wine.log" 2>&1 &
 W=
 for _ in $(seq 60); do

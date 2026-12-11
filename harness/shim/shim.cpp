@@ -154,6 +154,8 @@ void apply(const tp::Event& event) {   // keeps the polled state in step with th
     if (auto* w = std::get_if<tp::MouseWheel>(&event)) g_cursor = {w->x, w->y};
 }
 
+constexpr UINT WM_SYSTIMER = 0x118;
+
 bool is_input(UINT message) {
     return (message >= WM_KEYFIRST && message <= WM_KEYLAST) || (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST);
 }
@@ -237,6 +239,47 @@ bool build(const tp::Event& event, MSG& m, bool commit) {
     return usable;
 }
 
+// Timers run on the virtual clock: a real one fires after real time, in a different tick each
+// run. The game never gets a real timer; a due one is handed over when its queue is otherwise
+// empty, which is when Windows hands timers over too.
+struct Timer {
+    HWND window;
+    UINT_PTR id;
+    std::uint64_t period_ns, due_ns;
+    TIMERPROC routine;
+};
+std::vector<Timer> g_timers;
+UINT_PTR g_timer_id = 0x7000;   // for timers without a window
+
+UINT_PTR WINAPI my_SetTimer(HWND window, UINT_PTR id, UINT ms, TIMERPROC routine) {
+    Guard guard;
+    std::uint64_t period = std::uint64_t{ms < 10 ? 10 : ms} * 1'000'000;   // 10 ms is the shortest Windows allows
+    logf("timer set in tick %zu: window %p id %#zx every %u ms\n", g_tick, static_cast<void*>(window), static_cast<std::size_t>(id), ms);
+    for (Timer& t : g_timers)
+        if (t.window == window && t.id == id && (window || id)) return t = {window, id, period, sched::clock() + period, routine}, id ? id : 1;
+    if (!window) id = ++g_timer_id;
+    g_timers.push_back({window, id, period, sched::clock() + period, routine});
+    return id ? id : 1;
+}
+BOOL WINAPI my_KillTimer(HWND window, UINT_PTR id) {
+    Guard guard;
+    for (auto t = g_timers.begin(); t != g_timers.end(); ++t)
+        if (t->window == window && t->id == id) return g_timers.erase(t), TRUE;
+    return FALSE;
+}
+bool due_timer(MSG* m, HWND window, UINT lo, UINT hi, UINT flags) {
+    if ((lo || hi) && (lo > WM_TIMER || hi < WM_TIMER)) return false;
+    Guard guard;
+    std::uint64_t now = sched::clock();
+    Timer* first = nullptr;
+    for (Timer& t : g_timers)
+        if (t.due_ns <= now && (!window || t.window == window) && (!first || t.due_ns < first->due_ns)) first = &t;
+    if (!first) return false;
+    *m = MSG{first->window, WM_TIMER, first->id, reinterpret_cast<LPARAM>(first->routine), static_cast<DWORD>(now / 1'000'000), g_cursor};
+    if (flags & PM_REMOVE) first->due_ns = now + first->period_ns;
+    return true;
+}
+
 BOOL peek(BOOL (WINAPI* real)(MSG*, HWND, UINT, UINT, UINT), MSG* m, HWND window, UINT lo, UINT hi, UINT flags) {
     if (g_mode == Mode::Replay && g_window) {
         Guard guard;
@@ -256,7 +299,12 @@ BOOL peek(BOOL (WINAPI* real)(MSG*, HWND, UINT, UINT, UINT), MSG* m, HWND window
     }
     for (;;) {
         BOOL got = real(m, window, lo, hi, flags);
-        if (!got) return FALSE;
+        if (!got) return due_timer(m, window, lo, hi, flags);
+        if (m->message == WM_SYSTIMER) {   // a timer of Windows' own, on real time: handled here, out of the game's sight
+            if (!(flags & PM_REMOVE)) real(m, m->hwnd, WM_SYSTIMER, WM_SYSTIMER, PM_REMOVE);
+            DispatchMessageW(m);
+            continue;
+        }
         if (g_trace_first <= g_tick && g_tick <= g_trace_last) logf("  message %#x %#zx %#zx\n", m->message, static_cast<std::size_t>(m->wParam), static_cast<std::size_t>(m->lParam));
         if (g_mode == Mode::Replay && is_input(m->message)) {   // live input is not part of the tape
             if (!(flags & PM_REMOVE)) real(m, m->hwnd, m->message, m->message, PM_REMOVE);
@@ -539,6 +587,8 @@ void start() {
     real_beginthreadex = reinterpret_cast<BeginThreadEx>(hook("msvcr90.dll", "_beginthreadex", reinterpret_cast<void*>(my_beginthreadex)));
     hook("user32.dll", "PeekMessageA", reinterpret_cast<void*>(my_PeekMessageA));
     hook("user32.dll", "PeekMessageW", reinterpret_cast<void*>(my_PeekMessageW));
+    hook("user32.dll", "SetTimer", reinterpret_cast<void*>(my_SetTimer));
+    hook("user32.dll", "KillTimer", reinterpret_cast<void*>(my_KillTimer));
     hook("user32.dll", "GetCursorPos", reinterpret_cast<void*>(my_GetCursorPos));
     hook("user32.dll", "GetKeyState", reinterpret_cast<void*>(my_GetKeyState));
     hook("user32.dll", "GetAsyncKeyState", reinterpret_cast<void*>(my_GetKeyState));

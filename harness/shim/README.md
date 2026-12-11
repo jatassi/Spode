@@ -49,6 +49,9 @@ the tape; in replay mode it feeds the tape back. Measurements are in
   one is sleeping, the clock jumps to the end of the earliest sleep. If every thread is blocked
   and none is sleeping, the game is waiting on something the shim does not schedule, and real
   time passes a millisecond at a time until a wait ends; the log counts these as `outside`.
+- **Timers.** `SetTimer` and `KillTimer` keep timers on the virtual clock, and a due timer's
+  message is handed over when the game's queue is otherwise empty. Timer messages of Windows'
+  own are dispatched without the game seeing them.
 
 ## What it does not do
 
@@ -86,13 +89,13 @@ Under Wine, add `dinput8=n,b` to `WINEDLLOVERRIDES`. `tools/oracle/wine/tape.sh`
 | --- | --- |
 | `SPODE_SHIM` | `record` or `replay`. Anything else leaves the game alone. |
 | `SPODE_TAPE` | The tape file, as a Windows path. |
-| `SPODE_SHIM_LOG` | A text log: one line per tick, with what the scheduler did in it, and lines for threads. If no frame ends for 10 s it says where every thread is. |
+| `SPODE_SHIM_LOG` | A text log: one line per tick, with what the scheduler did in it, and lines for threads and timers. If no frame ends for 10 s it says where every thread is. |
 | `SPODE_SHIM_TSC_SITES` | The private list of `rdtsc` addresses, one hexadecimal address per line. |
 | `SPODE_SHIM_DT_MS` | Record: length of every tick in milliseconds. Default 16. |
 | `SPODE_SHIM_SEED` | Record: the seed stored in the tape. Default 1. |
 | `SPODE_SHIM_TICKS` | Record: stop after this many ticks. Without it, recording stops when a file named like the tape plus `.stop` appears. The shim then writes the tape and ends the game. |
 | `SPODE_SHIM_FAST` | `1` skips the sleeps the game's main thread asks for. |
 | `SPODE_SHIM_EXIT` | Replay: `1` ends the game when the tape ends. Otherwise the game keeps running on the last tick's `dt_ns`, with live input still dropped. |
-| `SPODE_SHIM_THREADS` | `free` leaves the game's threads to Windows. Runs then differ from each other. The clock is still per thread. |
+| `SPODE_SHIM_THREADS` | `free` leaves the game's threads to Windows. Runs then differ from each other. The clock is still per thread, but taking a lock does not move it. |
 | `SPODE_SHIM_TRACE` | `<first>-<last>`: for these ticks, log every clock read, every wait that ends and every window message. |
 | `SPODE_SHIM_SKIP` | Comma-separated function names to leave unhooked, for finding a hook that upsets the game. |
