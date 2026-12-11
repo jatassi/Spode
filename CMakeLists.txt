@@ -18,6 +18,7 @@ endif()
 
 add_subdirectory(src)
 add_subdirectory(apps/spode)
+add_subdirectory(apps/dbpf-roundtrip)
 
 include(CTest)
 if(BUILD_TESTING)

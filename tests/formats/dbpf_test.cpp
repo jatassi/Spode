@@ -148,6 +148,20 @@ void test_layout_variants() {
   at += 12 + 24;
   CHECK(u32(file, at) == 0xE1 && u32(file, at + 4) == 0x66 && u32(file, at + 8) == 101);
   CHECK(u32(file, at + 12) == (0x80000000u | both.packed.size()) && u32(file, at + 16) == 300);
+
+  // Sharing group and extra: the shared group comes before the shared extra.
+  Sample tail;
+  tail.package.index_flags = kDbpfSharedGroup | kDbpfSharedExtra;
+  tail.package.shared_group = 0x88;
+  tail.package.shared_extra = 0x77;
+  for (DbpfEntry& e : tail.package.entries) {
+    e.key.group = 0x88;
+    e.extra = 0x77;
+  }
+  file = write(tail.package, tail.stored);
+  at = 96 + data;
+  CHECK(u32(file, at) == 6 && u32(file, at + 4) == 0x88 && u32(file, at + 8) == 0x77);
+  CHECK(u32(file, at + 12) == 0x11 && u32(file, at + 16) == 0x33 && u32(file, at + 20) == 96);
 }
 
 void test_read() {
@@ -248,6 +262,74 @@ void test_read_rejects_malformed_packages() {
   CHECK_THROWS(read_first([](DbpfEntry& e) { e.stored_size = 4; }), FormatError);  // stream cut short
 }
 
+// Resources out of index order, with unused bytes between the parts.
+void test_write_in_place() {
+  Sample s;
+  const std::size_t packed = s.packed.size();
+  s.package.entries[1].offset = 100;           // after 4 unused bytes
+  s.package.entries[0].offset = 100 + packed;  // straight after the other resource
+  s.package.index_offset = 105 + packed + 3;   // after 3 unused bytes
+  const auto unused = [](std::uint64_t offset, std::uint64_t size) {
+    return Bytes(static_cast<std::size_t>(size), static_cast<std::uint8_t>(offset));
+  };
+  const auto write_in_place = [&](DbpfPackage& package, auto&& unused_bytes) {
+    std::ostringstream out;
+    write_dbpf_in_place(out, package, [&](std::size_t i) { return i < 2 ? s.stored[i] : Bytes{}; }, unused_bytes);
+    const std::string bytes = out.str();
+    return Bytes(bytes.begin(), bytes.end());
+  };
+  const Bytes file = write_in_place(s.package, unused);
+  CHECK(file.size() == 108 + packed + 64);
+  CHECK(u32(file, 64) == 108 + packed && u32(file, 44) == 64);
+  CHECK(Bytes(file.begin() + 96, file.begin() + 100) == Bytes(4, 96));
+  CHECK(Bytes(file.begin() + 100, file.begin() + 100 + packed) == s.packed);
+  CHECK(Bytes(file.begin() + 100 + packed, file.begin() + 105 + packed) == s.hello);
+  CHECK(Bytes(file.begin() + 105 + packed, file.begin() + 108 + packed) == Bytes(3, static_cast<std::uint8_t>(105 + packed)));
+  CHECK(u32(file, 108 + packed + 8 + 12) == 100 + packed);  // the first record's offset
+  CHECK(u32(file, 108 + packed + 8 + 28 + 12) == 100);      // the second record's
+  // Read back, the package has the same entries and writes to the same bytes.
+  DbpfPackage again = read(file);
+  CHECK(again.entries == s.package.entries && again.index_offset == s.package.index_offset);
+  auto in = stream(file);
+  CHECK(read_resource(in, again.entries[1]) == s.plain);
+  CHECK(write_in_place(again, unused) == file);
+
+  const auto fails = [&](auto&& change, bool with_unused = true) {
+    DbpfPackage package = s.package;
+    change(package);
+    try {
+      if (with_unused) {
+        write_in_place(package, unused);
+      } else {
+        write_in_place(package, nullptr);
+      }
+    } catch (const std::invalid_argument&) {
+      return true;
+    }
+    return false;
+  };
+  CHECK(!fails([](DbpfPackage&) {}));
+  CHECK(fails([](DbpfPackage&) {}, false));                                    // unused space, nothing to fill it
+  CHECK(fails([](DbpfPackage& p) { p.entries[1].offset = 95; }));              // inside the header
+  CHECK(fails([](DbpfPackage& p) { p.entries[0].offset -= 1; }));              // resources overlap
+  CHECK(fails([](DbpfPackage& p) { p.index_offset = p.entries[0].offset + 4; }));  // index inside a resource
+  CHECK(fails([](DbpfPackage& p) { p.entries[0].offset = p.index_offset + 63; }));  // resource inside the index
+  CHECK(fails([](DbpfPackage& p) { p.entries[0].offset = 0x100000000u; }));    // beyond 32 bits
+  // An empty resource may share its offset with the next part.
+  CHECK(!fails([](DbpfPackage& p) {
+    p.entries.push_back(p.entries[0]);
+    p.entries[2].stored_size = 0;
+  }));
+  // The unused callback must return the size asked for.
+  bool threw = false;
+  try {
+    write_in_place(s.package, [](std::uint64_t, std::uint64_t) { return Bytes(1); });
+  } catch (const std::invalid_argument&) {
+    threw = true;
+  }
+  CHECK(threw);
+}
+
 void test_write_rejects_bad_packages() {
   const auto fails = [](auto&& change) {
     Sample s;
@@ -281,6 +363,7 @@ int main() {
   test_read();
   test_round_trip();
   test_read_rejects_malformed_packages();
+  test_write_in_place();
   test_write_rejects_bad_packages();
   return check_result();
 }

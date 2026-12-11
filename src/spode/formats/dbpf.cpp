@@ -147,6 +147,18 @@ std::vector<std::uint8_t> read_resource(std::istream& in, const DbpfEntry& entry
 
 void write_dbpf(std::ostream& out, DbpfPackage& package,
                 const std::function<std::vector<std::uint8_t>(std::size_t)>& stored) {
+  std::uint64_t position = package.wide ? kDbbfHeaderSize : kDbpfHeaderSize;
+  for (DbpfEntry& entry : package.entries) {
+    entry.offset = position;
+    position += entry.stored_size;
+  }
+  package.index_offset = position;
+  write_dbpf_in_place(out, package, stored, {});
+}
+
+void write_dbpf_in_place(std::ostream& out, DbpfPackage& package,
+                         const std::function<std::vector<std::uint8_t>(std::size_t)>& stored,
+                         const std::function<std::vector<std::uint8_t>(std::uint64_t, std::uint64_t)>& unused) {
   if (package.index_flags & ~kKnownIndexFlags) throw std::invalid_argument("dbpf: unknown index flags");
   if (package.entries.size() > std::numeric_limits<std::uint32_t>::max()) {
     throw std::invalid_argument("dbpf: too many entries");
@@ -159,25 +171,19 @@ void write_dbpf(std::ostream& out, DbpfPackage& package,
   const bool shared_group = package.index_flags & kDbpfSharedGroup;
   const bool shared_extra = package.index_flags & kDbpfSharedExtra;
 
-  // Lay the package out first: the header names the index's place, which
-  // follows the last resource.
   std::vector<std::uint8_t> index;
   append(index, 4, package.index_flags);
   if (shared_type) append(index, 4, package.shared_type);
   if (shared_group) append(index, 4, package.shared_group);
   if (shared_extra) append(index, 4, package.shared_extra);
-  std::uint64_t position = header_size;
-  for (DbpfEntry& entry : package.entries) {
+  for (const DbpfEntry& entry : package.entries) {
     if ((shared_type && entry.key.type != package.shared_type) ||
         (shared_group && entry.key.group != package.shared_group) ||
         (shared_extra && entry.extra != package.shared_extra)) {
       throw std::invalid_argument("dbpf: an entry differs from an ID the index shares");
     }
     if (entry.stored_size & kStoredSizeFlag) throw std::invalid_argument("dbpf: a resource is too large");
-    if (position > max_offset) throw std::invalid_argument("dbpf: the package is too large for 32-bit offsets");
-    entry.offset = position;
-    position += entry.stored_size;
-
+    if (entry.offset > max_offset) throw std::invalid_argument("dbpf: the package is too large for 32-bit offsets");
     if (!shared_type) append(index, 4, entry.key.type);
     if (!shared_group) append(index, 4, entry.key.group);
     if (!shared_extra) append(index, 4, entry.extra);
@@ -189,8 +195,7 @@ void write_dbpf(std::ostream& out, DbpfPackage& package,
     append(index, 1, entry.saved);
     append(index, 1, entry.padding);
   }
-  if (position > max_offset) throw std::invalid_argument("dbpf: the package is too large for 32-bit offsets");
-  package.index_offset = position;
+  if (package.index_offset > max_offset) throw std::invalid_argument("dbpf: the package is too large for 32-bit offsets");
   package.index_size = index.size();
 
   std::vector<std::uint8_t> header = package.raw_header;
@@ -204,18 +209,37 @@ void write_dbpf(std::ostream& out, DbpfPackage& package,
   put(header, package.wide ? kDbbfIndexMinorAt : kDbpfIndexMinorAt, 4, package.index_minor_version);
   put(header, package.wide ? kDbbfIndexOffsetAt : kDbpfIndexOffsetAt, offset_width, package.index_offset);
 
-  const auto write = [&](const std::vector<std::uint8_t>& bytes) {
+  // The parts of the file in the order they are written. The index is part entries.size().
+  const std::size_t index_part = package.entries.size();
+  const auto offset_of = [&](std::size_t part) {
+    return part == index_part ? package.index_offset : package.entries[part].offset;
+  };
+  const auto size_of = [&](std::size_t part) {
+    return part == index_part ? std::uint64_t{index.size()} : std::uint64_t{package.entries[part].stored_size};
+  };
+  std::vector<std::size_t> parts(package.entries.size() + 1);
+  for (std::size_t i = 0; i < parts.size(); ++i) parts[i] = i;
+  std::stable_sort(parts.begin(), parts.end(), [&](std::size_t a, std::size_t b) {
+    return offset_of(a) != offset_of(b) ? offset_of(a) < offset_of(b) : size_of(a) < size_of(b);
+  });
+  std::uint64_t position = header_size;
+  for (const std::size_t part : parts) {
+    if (offset_of(part) < position) throw std::invalid_argument("dbpf: parts of the package overlap");
+    if (offset_of(part) > position && !unused) throw std::invalid_argument("dbpf: the package has unused space");
+    position = offset_of(part) + size_of(part);
+  }
+
+  const auto write = [&](const std::vector<std::uint8_t>& bytes, std::uint64_t expected_size) {
+    if (bytes.size() != expected_size) throw std::invalid_argument("dbpf: supplied bytes do not have the size asked for");
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
   };
-  write(header);
-  for (std::size_t i = 0; i < package.entries.size(); ++i) {
-    const std::vector<std::uint8_t> bytes = stored(i);
-    if (bytes.size() != package.entries[i].stored_size) {
-      throw std::invalid_argument("dbpf: stored bytes do not match their entry's size");
-    }
-    write(bytes);
+  write(header, header_size);
+  position = header_size;
+  for (const std::size_t part : parts) {
+    if (offset_of(part) > position) write(unused(position, offset_of(part) - position), offset_of(part) - position);
+    write(part == index_part ? index : stored(part), size_of(part));
+    position = offset_of(part) + size_of(part);
   }
-  write(index);
   if (!out) throw std::ios_base::failure("dbpf: writing the package failed");
 }
 

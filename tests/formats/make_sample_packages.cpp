@@ -1,0 +1,69 @@
+// Writes the packages the spode-dbpf-roundtrip tests run on.
+// Usage: make_sample_packages <directory>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "spode/formats/dbpf.hpp"
+#include "spode/formats/refpack.hpp"
+
+using namespace spode::formats;
+using Bytes = std::vector<std::uint8_t>;
+
+int main(int argc, char** argv) {
+  if (argc != 2) return 2;
+  const std::filesystem::path root = argv[1];
+
+  const Bytes hello = {'h', 'e', 'l', 'l', 'o'};
+  const Bytes packed = refpack_compress(Bytes(300, std::uint8_t{'z'}));
+  const auto build = [&](const Bytes& second) {
+    DbpfPackage package;
+    package.raw_header.assign(kDbpfHeaderSize, 0x5A);  // unknown header bytes must survive
+    DbpfEntry a, b;
+    a.key = {1, 2, 3};
+    a.stored_size = a.memory_size = static_cast<std::uint32_t>(hello.size());
+    b.key = {4, 5, 6};
+    b.stored_size = static_cast<std::uint32_t>(second.size());
+    b.memory_size = 300;
+    b.compression = kDbpfStoredRefPack;
+    package.entries = {a, b};
+    std::ostringstream out;
+    write_dbpf(out, package, [&](std::size_t i) { return i == 0 ? hello : second; });
+    return out.str();
+  };
+  const auto read_back = [](const std::string& bytes) {
+    std::istringstream in(bytes);
+    return read_dbpf(in);
+  };
+  const auto save = [&](const std::filesystem::path& relative, const std::string& bytes) {
+    std::filesystem::create_directories((root / relative).parent_path());
+    std::ofstream(root / relative, std::ios::binary) << bytes;
+  };
+
+  const std::string good = build(packed);
+  save("good/a.package", good);
+  save("good/nested/B.PACKAGE", good);
+  save("good/ignored.txt", "not a package");
+  // Bytes after the index: reading works, but writing back cannot reproduce them.
+  save("trailing/a.package", good + "x");
+  // Laid out as the game's packages are: resources out of index order, with
+  // bytes that no entry refers to before them and before the index.
+  DbpfPackage reordered = read_back(good);
+  reordered.entries[1].offset = 100;
+  reordered.entries[0].offset = 100 + packed.size();
+  reordered.index_offset = 105 + packed.size() + 3;
+  std::ostringstream out;
+  write_dbpf_in_place(
+      out, reordered, [&](std::size_t i) { return i == 0 ? hello : packed; },
+      [](std::uint64_t, std::uint64_t size) { return Bytes(static_cast<std::size_t>(size), std::uint8_t{'u'}); });
+  save("good/reordered.package", out.str());
+  // A compressed resource that does not decode, in a package that otherwise round-trips.
+  Bytes corrupt = packed;
+  corrupt[4] = 200;  // declares the wrong size
+  save("corrupt/a.package", build(corrupt));
+  save("garbage/a.package", "this is not a package");
+  return 0;
+}
