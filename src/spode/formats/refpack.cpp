@@ -18,6 +18,9 @@ constexpr std::size_t kMaxExpansion = kLongMaxLength / 4 + 1;
 // How many earlier positions the compressor tries for each match.
 constexpr int kChainDepth = 32;
 
+// Header flags. SporeModder FX reads only the flag bytes 0x10 and 0x50 with a
+// 3-byte size; the two flags below come from published notes on the RefPack
+// format (the Niotso project's RefPack page) and are unconfirmed for Spore.
 constexpr std::uint8_t kMagic = 0xFB;
 constexpr std::uint8_t kFlagCompressedSize = 0x01;  // a compressed-size field comes first
 constexpr std::uint8_t kFlagWideSizes = 0x80;       // size fields are 4 bytes, not 3
@@ -51,9 +54,9 @@ std::vector<std::uint8_t> refpack_decompress(std::span<const std::uint8_t> strea
 
   std::vector<std::uint8_t> out;
   out.reserve(size);
-  for (bool stop = false; !stop;) {
-    // Some streams end when the data is complete, without a stop command.
-    if (pos == stream.size() && out.size() == size) break;
+  // Like the tools this format is known from, stop once the data is complete:
+  // a stop command is not required, and whatever follows is ignored.
+  while (out.size() < size) {
     need(1);
     const std::size_t c = stream[pos++];
     std::size_t literal = 0, length = 0, offset = 0;
@@ -79,7 +82,7 @@ std::vector<std::uint8_t> refpack_decompress(std::span<const std::uint8_t> strea
       literal = ((c & 0x1F) << 2) + 4;
     } else {
       literal = c & 0x03;
-      stop = true;
+      if (literal < size - out.size()) throw FormatError("refpack: less data than the declared size");
     }
     need(literal);
     if (size - out.size() < literal + length) throw FormatError("refpack: more data than the declared size");
@@ -89,7 +92,6 @@ std::vector<std::uint8_t> refpack_decompress(std::span<const std::uint8_t> strea
     // Byte by byte: a copy may overlap the bytes it is producing.
     for (std::size_t i = 0; i < length; ++i) out.push_back(out[out.size() - offset]);
   }
-  if (out.size() != size) throw FormatError("refpack: less data than the declared size");
   return out;
 }
 

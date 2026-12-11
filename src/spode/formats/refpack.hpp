@@ -16,8 +16,9 @@ namespace spode::formats {
 // three bytes wide.
 inline constexpr std::size_t kRefPackMaxInput = 0xFFFFFF;
 
-// Returns the data a RefPack stream holds. Bytes after the stream's stop
-// command are ignored. Throws FormatError if the stream is malformed.
+// Returns the data a RefPack stream holds. Decoding ends once the size the
+// header declares is reached, and bytes after that are ignored. Throws
+// FormatError if the stream is malformed.
 std::vector<std::uint8_t> refpack_decompress(std::span<const std::uint8_t> stream);
 
 // Returns a RefPack stream that decompresses to `data`. The output is valid

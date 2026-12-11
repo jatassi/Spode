@@ -19,6 +19,10 @@ int main() {
   // Case does not matter, but every other difference does.
   CHECK(hash_name("PALETTEITEMS") == hash_name("paletteitems"));
   CHECK(hash_name("FooBar") == 0x31F0B262u);
+  CHECK(hash_name("AZ") == hash_name("az"));
+  // Only letters are lowered: '@' and '[' sit on either side of A to Z.
+  CHECK(hash_name("@") != hash_name("`"));
+  CHECK(hash_name("[") != hash_name("{"));
   CHECK(hash_name("foobar ") != hash_name("foobar"));
   CHECK(hash_name("foo_bar") != hash_name("foo-bar"));
   return check_result();
