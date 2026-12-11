@@ -42,7 +42,8 @@ bool is_software_adapter(const wgpu::Adapter& adapter);
 
 // Copies a whole RGBA8Unorm texture, which must have the CopySrc usage, back
 // from the GPU: four bytes a pixel (red, green, blue, alpha), rows from the
-// top. Throws std::runtime_error if the copy fails.
+// top. Throws std::runtime_error if the texture has another format or the copy
+// fails.
 std::vector<std::uint8_t> read_rgba(const Gpu& gpu, const wgpu::Texture& texture);
 
 }  // namespace spode::gpu

@@ -6,7 +6,7 @@ The original game executable and EA game data are not included in this repositor
 
 ## Build
 
-Needs CMake 3.25 or newer, Ninja and a C++20 compiler. zlib is used from the system if it is installed, and downloaded and built otherwise. Dawn (WebGPU) is downloaded as the static library the Dawn project publishes, for Linux on x86-64; on other platforms install Dawn and set `Dawn_DIR`. The render test needs a software Vulkan driver (on Ubuntu, the `mesa-vulkan-drivers` package).
+Needs CMake 3.25 or newer, Ninja and a C++20 compiler. zlib is used from the system if it is installed, and downloaded and built otherwise. Dawn (WebGPU) is downloaded as the static library the Dawn project publishes, for Linux on x86-64; on other platforms install Dawn and set `Dawn_DIR`. SDL3 is used from the system if it is installed, and downloaded and built otherwise; for a window on Linux it needs the X11 development files (on Ubuntu, `libx11-dev` and `libxext-dev`, and optionally the other `libx*-dev` extension packages). The render tests need a software Vulkan driver (on Ubuntu, the `mesa-vulkan-drivers` package), and the window test needs `xvfb-run`.
 
 ```sh
 cmake --preset debug
@@ -21,7 +21,7 @@ Presets: `debug`, `release`, and `ci` (release with warnings as errors).
 | Path | Contents |
 | --- | --- |
 | `src/spode/` | The engine library, `spode_core`, and the WebGPU layer, `spode_gpu` |
-| `apps/spode/` | The game executable |
+| `apps/spode/` | The game executable: for now a window that is cleared each frame (`--software` renders on the CPU) |
 | `apps/dbpf-roundtrip/` | `spode-dbpf-roundtrip`, which checks that game packages read and write back unchanged |
 | `apps/prop-roundtrip/` | `spode-prop-roundtrip`, which checks that the PROP files in game packages read and write back unchanged |
 | `apps/creation-roundtrip/` | `spode-creation-roundtrip`, which checks that creation PNGs decode and encode back unchanged |
