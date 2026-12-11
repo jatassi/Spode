@@ -21,6 +21,9 @@ k32.OpenProcess.restype = k32.OpenThread.restype = k32.CreateToolhelp32Snapshot.
 k32.OpenProcess.argtypes = k32.OpenThread.argtypes = [w.DWORD, w.BOOL, w.DWORD]
 for f in (k32.CloseHandle, k32.Wow64SuspendThread, k32.ResumeThread):
     f.argtypes = [w.HANDLE]
+k32.Wow64SuspendThread.restype = w.DWORD        # so a failure compares equal to 0xFFFFFFFF
+k32.IsWow64Process.argtypes = [w.HANDLE, ctypes.POINTER(w.BOOL)]
+ntdll.NtQueryInformationThread.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.ULONG, ctypes.c_void_p]
 
 PRECISION = {0: "24-bit", 1: "reserved", 2: "53-bit", 3: "64-bit"}
 ROUNDING = {0: "nearest", 1: "down", 2: "up", 3: "toward zero"}
@@ -130,6 +133,10 @@ def main():
     process = k32.OpenProcess(0x0400 | 0x0010, False, pid)
     if not process:
         raise ctypes.WinError(ctypes.get_last_error())
+    is_32_bit = w.BOOL()
+    k32.IsWow64Process(process, ctypes.byref(is_32_bit))
+    if not is_32_bit.value:
+        raise SystemExit("the process is not 32-bit; its floating-point state cannot be read this way")
     mods = modules(process)
     result = {"pid": pid, "modules": mods, "threads": threads(pid, mods)}
     k32.CloseHandle(process)

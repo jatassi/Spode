@@ -3,7 +3,7 @@
 Three questions about the retail game as it runs on Windows, each answered with evidence.
 Measured on the operator's PC (Windows 11, NVIDIA graphics) on 2026-12-11, GOG build 3.1.0.29,
 in a window at the galaxy menu. The game ran from a copy of its program folder without the mod
-loader, so nothing but the game's own code was in the process.
+loader, so no mod code was in the process.
 
 | Question | Answer |
 | --- | --- |
@@ -26,7 +26,7 @@ loader, so nothing but the game's own code was in the process.
   cooperative level and global focus.
 
 For Spode this means the game mixes all sound itself and hands Windows one stream. The oracle can
-capture audio at that single buffer.
+capture audio at that single buffer, though that has not been tried yet.
 
 ## Threads at the menu
 
@@ -35,7 +35,7 @@ thread's start address:
 
 | Started in | Count | What they are |
 | --- | ---: | --- |
-| `SporeApp.exe` | 1 | The main thread. It had used 4.8 s of processor time, ten times more than any other. |
+| `SporeApp.exe` | 1 | The main thread. It had used 4.8 s of processor time, about ten times more than any other. |
 | `MSVCR90.dll` | 10, then 9 | Threads the game creates through the C run-time. All share one start address, the run-time's thread start routine, so the probe cannot tell them apart by function. Three had used between 0.1 and 0.5 s; the rest were idle. |
 | `DSOUND.dll` | 3 | DirectSound's own threads |
 | `d3d9.dll` | 1 | Direct3D |
@@ -51,12 +51,13 @@ No thread has a name. The game does almost all of its work on the main thread at
 When a Direct3D 9 device is created without `D3DCREATE_FPU_PRESERVE`, Direct3D lowers the x87
 precision of the calling thread to 24 bits and leaves it there. A new thread starts at 53 bits.
 
-- **Measured on Windows.** The main thread's x87 control word is `0x007F`: 24-bit precision,
-  round to nearest, all exceptions masked. It was the same in both probes.
 - **Measured under Wine.** The null Direct3D device from T8 logs the flags the game passes when it
   creates its device. The value is `0x80`, which is mixed vertex processing only. The preserve
-  flag is `0x2` and is not set. The flag value may differ on real hardware, but not that bit, as
-  the Windows measurement shows.
+  flag is `0x2` and is not set. This is the direct evidence. The log is kept privately.
+- **Measured on Windows.** The main thread's x87 control word is `0x007F`: 24-bit precision,
+  round to nearest, all exceptions masked. It was the same in both probes. This agrees with the
+  flag being absent but does not prove it alone, because the game also lowers precision itself
+  on some threads (below). The flags the game passes on real hardware were not read.
 
 Two more facts from the same probe that matter for bit-exact replay:
 
@@ -64,7 +65,8 @@ Two more facts from the same probe that matter for bit-exact replay:
   game lowers them itself. The other game threads and every library thread are at 53 bits
   (`0x027F`).
 - **The main thread's SSE control word is `0x9FB6`.** Flush-to-zero is on, denormals-are-zero is
-  off, rounding is to nearest. Other threads have flush-to-zero off.
+  off, rounding is to nearest. Other threads have flush-to-zero off. What turns it on was not
+  traced.
 
 Spode's simulation code must therefore run x87 arithmetic at 24-bit precision and SSE arithmetic
 with flush-to-zero to match the original on its main thread.
