@@ -15,6 +15,9 @@ set_tests_properties(app_runs PROPERTIES PASS_REGULAR_EXPRESSION "^Spode ${PROJE
 add_executable(spode_spui_test formats/spui_test.cpp)
 target_link_libraries(spode_spui_test PRIVATE spode_core spode_warnings)
 add_test(NAME spui COMMAND spode_spui_test)
+add_executable(spode_spui_dump_test formats/spui_dump_test.cpp)
+target_link_libraries(spode_spui_dump_test PRIVATE spode_core spode_warnings)
+add_test(NAME spui_dump COMMAND spode_spui_dump_test)
 
 # Proves the pull request guard rejects EA files. It runs the guard from this
 # checkout against throwaway repositories; it does not replace the guard workflow.
