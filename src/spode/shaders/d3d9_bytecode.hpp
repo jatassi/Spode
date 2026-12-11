@@ -16,8 +16,8 @@ namespace spode::shaders {
 
 enum class Stage : std::uint8_t { kVertex, kPixel };
 
-// Instruction numbers as Direct3D gives them. The reader accepts the numbers
-// named here and no others; the names are those of the shader assembly language.
+// Instruction numbers as Direct3D gives them. The reader accepts every number
+// up to kBreakP; the names are those of the shader assembly language.
 enum class Opcode : std::uint16_t {
   kNop = 0, kMov, kAdd, kSub, kMad, kMul, kRcp, kRsq, kDp3, kDp4, kMin, kMax, kSlt, kSge, kExp, kLog, kLit, kDst,
   kLrp, kFrc, kM4x4, kM4x3, kM3x4, kM3x3, kM3x2, kCall, kCallNz, kLoop, kRet, kEndLoop, kLabel, kDcl, kPow, kCrs,
@@ -127,8 +127,7 @@ struct Shader {
 // a vertex or pixel shader of model 2 or 3, is cut short, does not end with
 // the end token, or uses something this reader does not handle: an instruction
 // number it does not know, a predicated instruction, a destination with
-// relative addressing or a result shift, a modifier outside the lists above,
-// or a def, defi or defb of a register of the wrong kind.
+// relative addressing or a result shift, or a modifier outside the lists above.
 Shader read_d3d9_shader(std::span<const std::uint8_t> bytecode);
 
 }  // namespace spode::shaders

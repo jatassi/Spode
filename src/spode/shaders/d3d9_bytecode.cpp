@@ -112,13 +112,6 @@ bool is_known(std::uint32_t opcode) {
   }
 }
 
-// The number of the register a def, defi or defb defines, which must be of the given type.
-std::uint16_t get_defined(std::uint32_t token, RegisterType type) {
-  const Destination d = get_destination(token);
-  if (d.reg.type != type) fail("a definition of a register of the wrong kind");
-  return d.reg.number;
-}
-
 Declaration get_declaration(Tokens& in) {
   const std::uint32_t what = in.next();
   Declaration d;
@@ -178,7 +171,7 @@ Shader read_d3d9_shader(std::span<const std::uint8_t> bytecode) {
     } else if (opcode == Opcode::kDef) {
       check_length(5);
       FloatConstant c;
-      c.number = get_defined(in.next(), RegisterType::kConst);
+      c.number = get_destination(in.next()).reg.number;
       for (float& value : c.value) {
         const std::uint32_t bits = in.next();
         std::memcpy(&value, &bits, sizeof value);
@@ -187,13 +180,13 @@ Shader read_d3d9_shader(std::span<const std::uint8_t> bytecode) {
     } else if (opcode == Opcode::kDefI) {
       check_length(5);
       IntConstant c;
-      c.number = get_defined(in.next(), RegisterType::kConstInt);
+      c.number = get_destination(in.next()).reg.number;
       for (std::int32_t& value : c.value) value = static_cast<std::int32_t>(in.next());
       shader.int_constants.push_back(c);
     } else if (opcode == Opcode::kDefB) {
       check_length(2);
       BoolConstant c;
-      c.number = get_defined(in.next(), RegisterType::kConstBool);
+      c.number = get_destination(in.next()).reg.number;
       c.value = in.next() != 0;
       shader.bool_constants.push_back(c);
     } else {

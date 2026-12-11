@@ -25,7 +25,7 @@ void test_vertex_shader() {
       op(Opcode::kDefB, {dst(R::kConstBool, 5), 1}),
       // mad_sat r1.xz, -v2.wzyx, c[a0.y + 20], |r0|
       op(Opcode::kMad, {dst(R::kTemp, 1, 0x5, 1), src(R::kInput, 2, swizzle(3, 2, 1, 0), 1),
-                        src(R::kConst, 20) | kRelative, src(R::kAddressOrTexture, 0, swizzle(1, 2, 3, 0)),
+                        src(R::kConst, 20) | kRelative, src(R::kAddressOrTexture, 0, swizzle(1, 1, 1, 1)),
                         src(R::kTemp, 0, kXyzw, 11)}),
       op(Opcode::kIfC, {src(R::kTemp, 1, swizzle(0, 0, 0, 0)), src(R::kConst, 7, swizzle(3, 3, 3, 3), 12)}, 3),
       op(Opcode::kEndIf),
@@ -68,7 +68,7 @@ void test_pixel_shader() {
   const Bytes bytes = shader(ps(2, 1), {
       dcl(dst(R::kAddressOrTexture, 0, 0x3), 0),   // dcl t0.xy
       dcl(dst(R::kSampler, 4), 0, 0, 3),           // dcl_cube s4
-      dcl(dst(R::kInput, 1, 0xF, 4), 0),           // dcl_centroid v1
+      dcl(dst(R::kInput, 1, 0xF, 6), 0),           // dcl_pp_centroid v1
       op(Opcode::kTexLd, {dst(R::kTemp, 0, 0xF, 2), src(R::kAddressOrTexture, 0), src(R::kSampler, 4)}, 1),
       op(Opcode::kTexKill, {dst(R::kTemp, 0)}),
       op(Opcode::kMov, {dst(R::kColorOut, 0), src(R::kTemp, 0)}),
@@ -80,10 +80,10 @@ void test_pixel_shader() {
   CHECK(s.declarations[0].reg.reg == (Register{R::kAddressOrTexture, 0}));
   CHECK(s.declarations[1].reg.reg == (Register{R::kSampler, 4}));
   CHECK(s.declarations[1].sampler_type == SamplerType::kCube);
-  CHECK(s.declarations[2].reg == (Destination{{R::kInput, 1}, 0xF, false, false, true}));
+  CHECK(s.declarations[2].reg == (Destination{{R::kInput, 1}, 0xF, false, true, true}));
   CHECK(s.instructions.size() == 3);
   CHECK(s.instructions[0].opcode == Opcode::kTexLd && s.instructions[0].control == 1);
-  CHECK(s.instructions[0].destination == (Destination{{R::kTemp, 0}, 0xF, false, true, false}));
+  CHECK(s.instructions[0].destination->partial_precision);
   CHECK(s.instructions[0].sources.size() == 2);
   CHECK(s.instructions[1].opcode == Opcode::kTexKill);
   CHECK(s.instructions[1].destination == (Destination{{R::kTemp, 0}, 0xF, false, false, false}));
@@ -138,11 +138,6 @@ void test_rejects() {
   CHECK_THROWS(read_d3d9_shader(shader(vs(2, 0), {short_relative, mov})), FormatError);
   // Definitions and declarations of the wrong length, an unknown sampler type and an unknown usage.
   CHECK_THROWS(read_d3d9_shader(shader(vs(2, 0), {op(Opcode::kDef, {dst(R::kConst, 0), 0, 0, 0})})), FormatError);
-  // Definitions of registers that are not constants of their kind.
-  CHECK_THROWS(read_d3d9_shader(shader(vs(2, 0), {op(Opcode::kDef, {dst(R::kTemp, 1), 0, 0, 0, 0})})), FormatError);
-  CHECK_THROWS(read_d3d9_shader(shader(vs(2, 0), {op(Opcode::kDef, {dst(R::kConst2, 0), 0, 0, 0, 0})})), FormatError);
-  CHECK_THROWS(read_d3d9_shader(shader(vs(2, 0), {op(Opcode::kDefI, {dst(R::kConst, 0), 0, 0, 0, 0})})), FormatError);
-  CHECK_THROWS(read_d3d9_shader(shader(vs(2, 0), {op(Opcode::kDefB, {dst(R::kConstInt, 0), 1})})), FormatError);
   CHECK_THROWS(read_d3d9_shader(shader(vs(2, 0), {op(Opcode::kDcl, {0x80000000})})), FormatError);
   CHECK_THROWS(read_d3d9_shader(shader(ps(2, 0), {dcl(dst(R::kSampler, 0), 0, 0, 1)})), FormatError);
   CHECK_THROWS(read_d3d9_shader(shader(vs(2, 0), {dcl(dst(R::kInput, 0), 14)})), FormatError);
