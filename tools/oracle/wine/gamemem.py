@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Reads and writes the running game's memory under Wine through /proc/<pid>/mem.
 
-A Wine process is a Linux process, so nothing is injected into the game. Every address and
-structure offset comes from a private file named by the ADDRS environment variable; none is
-kept in this repository. Static addresses in that file are for the preferred image base and are
-rebased to where the executable is mapped.
+A Wine process is a Linux process, so nothing is injected into the game. The game's addresses,
+structure offsets and mode ids come from a private file named by the ADDRS environment variable;
+none is kept in this repository. Static addresses in that file are for the preferred image base
+and are rebased to where the executable is mapped. Needs root or kernel.yama.ptrace_scope=0.
 
 usage: gamemem.py info | cap <ms> | wait-mode <mode key or id> <timeout s> | watch <seconds>
 """
@@ -23,18 +23,19 @@ def find_game():
 
 def load(path):
     out = {}
-    for line in open(path):
-        line = line.split("#")[0].strip()
-        if "=" in line:
-            key, value = line.split("=", 1)
-            out[key.strip()] = int(value.strip(), 0)
+    with open(path) as f:
+        for line in f:
+            line = line.split("#")[0].strip()
+            if "=" in line:
+                key, value = line.split("=", 1)
+                out[key.strip()] = int(value.strip(), 0)
     return out
 
 class Game:
-    def __init__(self, a):
+    def __init__(self, a, write=False):
         self.a = a
         self.pid, self.base = find_game()
-        self.mem = open(f"/proc/{self.pid}/mem", "r+b", buffering=0)
+        self.mem = open(f"/proc/{self.pid}/mem", "r+b" if write else "rb", buffering=0)
 
     def static(self, key):
         return self.a[key] - self.a["PREFERRED_BASE"] + self.base
@@ -61,7 +62,7 @@ class Game:
             if index >= 0x80000000 or entry >= end:
                 return 0
             return self.u32(entry + a["GAMEMODE_ENTRY_ID"])
-        except OSError:
+        except (OSError, struct.error, IndexError):   # unreadable, or the game is exiting
             return 0
 
     def cap_address(self):
@@ -76,16 +77,23 @@ class Game:
         self.mem.write(struct.pack("<I", ms))
 
 def main():
+    if len(sys.argv) < 2 or "ADDRS" not in os.environ:
+        raise SystemExit(__doc__)
     a = load(os.environ["ADDRS"])
-    g = Game(a)
     cmd = sys.argv[1]
+    g = Game(a, write=cmd == "cap")
     if cmd == "info":
         print(f"pid {g.pid} base {g.base:#x} mode {g.mode():#010x} frame limit {g.cap()} ms")
     elif cmd == "cap":
         g.set_cap(int(sys.argv[2]))
         print(f"frame limit {g.cap()} ms")
+        if g.cap() != int(sys.argv[2]):
+            raise SystemExit("the frame limit did not take the new value")
     elif cmd == "wait-mode":
-        want = a[sys.argv[2]] if sys.argv[2] in a else int(sys.argv[2], 0)
+        try:
+            want = a[sys.argv[2]] if sys.argv[2] in a else int(sys.argv[2], 0)
+        except ValueError:
+            raise SystemExit(f"{sys.argv[2]} is neither a key in the address file nor a number")
         deadline = time.time() + float(sys.argv[3])
         while time.time() < deadline:
             if g.mode() == want:

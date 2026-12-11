@@ -2,8 +2,9 @@
 
 **Result: the unmodified game runs under Wine with no display, no rendering and no frame cap.**
 With rendering replaced by a Direct3D 9 that draws nothing, lifting the cap takes the main menu
-from 60 to about 1,200 frames per second and the creature creator from 62 to about 860. With real
-rendering the cap is not the limit, and lifting it changes nothing. Measured on the operator's PC
+from about 60 to between 1,040 and 1,210 frames per second and the creature creator from 62 to
+between 810 and 880. With real rendering the game runs below the cap, and lifting it in the
+creature creator changed nothing. Measured on the operator's PC
 on 2026-12-11, in the setup that [wine-wsl2-boot.md](wine-wsl2-boot.md) describes.
 
 ## What was built
@@ -21,17 +22,19 @@ the running game.
 
 ## Measurements
 
-Frame rate in frames per second, 1280x720, one run each unless noted.
+Frame rate in frames per second, 1280x720. One run each, except where a range is given: a range
+spans the readings of two or three runs.
 
 | Setup | Scene | Capped | Cap lifted |
 | --- | --- | ---: | ---: |
 | Wine's Direct3D on the GPU, Xvfb | Main menu | 35 | not measured |
 | Wine's Direct3D on the GPU, Xvfb | Creature creator | 53 | 54 |
-| Null Direct3D 9, Xvfb | Main menu | 62 | 1,040 to 1,130 |
+| Null Direct3D 9, Xvfb | Main menu | 62 | 1,040 to 1,130 (one run, three readings) |
 | Null Direct3D 9, Xvfb | Creature creator | 62 | 810 to 880 (three runs) |
-| Null Direct3D 9, no display | Main menu | 60 | 1,206 |
+| Null Direct3D 9, no display | Main menu | 60 to 62 | 1,136 to 1,206 (two runs) |
 
-The game uses one full core in every null-renderer row.
+With the null renderer and the cap lifted the game used about one full core (90% in the one
+reading taken).
 
 ## Findings
 
@@ -42,7 +45,9 @@ The game uses one full core in every null-renderer row.
   workarounds. The game asks for a 640x480 device first and then resets it to the window size.
 - **No display is needed.** With Wine's null graphics driver (`Graphics=null` under
   `HKCU\Software\Wine\Drivers`) and no `DISPLAY`, the game still reaches the menu by itself.
-  No X server is contacted, so this setup needs neither Xvfb nor a GPU.
+  This was checked once with Xvfb stopped: no X server was running and the game ran at 62 frames
+  per second on the menu. `boot-headless.sh` itself still sources `env.sh`, which starts Xvfb, but
+  clears `DISPLAY` before it starts Wine.
 - **Wine's `no3d` renderer does not work.** The game shows an error dialog at startup.
 - **The cap must be lifted on a game-mode anchor.** The scripts wait for the target game mode
   and then write the limit. The earlier project found that lifting it at launch breaks scripted
@@ -76,6 +81,10 @@ The game uses one full core in every null-renderer row.
   the null device under Xvfb.
 - **DXVK on lavapipe was not tried.** The issue names it as one option. It would still render
   every frame on the CPU, and the measurements above say rendering is the cost to remove.
+- **If `boot-headless.sh` is killed hard, the prefix stays on the null graphics driver** and the
+  next `boot-creator.sh` finds no game window. Recover with
+  `wine reg delete 'HKCU\Software\Wine\Drivers' /v Graphics /f`. On a normal exit or an interrupt
+  the script does this itself.
 - **Only the menu and the creature creator were exercised**, for seconds, not minutes. No stage
   gameplay, no save, no long run.
 - **The leftover state the earlier project had to pin** (a loading-tip index and two others, see

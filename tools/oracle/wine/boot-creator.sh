@@ -10,6 +10,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${1:?usage: boot-creator.sh <output folder>}"
 S="${SLOW:-1}"
 export WINEDEBUG="${WINEDEBUG:-+fps,err+all,fixme-all}" WINEDLLOVERRIDES="mscoree,mshtml=${NULL_D3D9:+;d3d9=n}"
+if [ -n "$ADDRS" ]; then   # absolute, because the game is launched from its own folder
+  [ -r "$ADDRS" ] || { echo "cannot read $ADDRS"; exit 1; }
+  ADDRS="$(cd "$(dirname "$ADDRS")" && pwd)/$(basename "$ADDRS")"
+fi
+[ -z "$NULL_D3D9" ] || [ -f "$GAME_DIR/SporebinEP1/d3d9.dll" ] || { echo "build harness/nulld3d9 into $GAME_DIR/SporebinEP1 first"; exit 1; }
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)   # absolute, because the game is launched from its own folder
 cd "$GAME_DIR/SporebinEP1" || exit 1
@@ -52,6 +57,6 @@ echo "frame rate: $(rate)"
 if [ -n "$ADDRS" ]; then
   export ADDRS
   python3 "$HERE/gamemem.py" wait-mode MODE_EDITOR 30 || exit 1
-  python3 "$HERE/gamemem.py" cap 0
+  python3 "$HERE/gamemem.py" cap 0 || exit 1
   echo "frame rate with the cap lifted: $(rate)"
 fi
