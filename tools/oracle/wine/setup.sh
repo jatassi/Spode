@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One-time setup of the Wine oracle inside an Ubuntu 24.04 WSL2 distro. Run as root.
 # usage: setup.sh <path to the game's install folder, as seen from inside the distro>
+# It deletes and recreates $WINEPREFIX (default $HOME/.wine-spore).
 # The game files are copied to $GAME_DIR (default /opt/spore) and never leave the machine.
 set -euo pipefail
 SRC="${1:?usage: setup.sh <game install folder>}"

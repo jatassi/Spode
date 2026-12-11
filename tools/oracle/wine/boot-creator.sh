@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Boots the game under Wine and drives it to the creature creator with synthetic input.
 # usage: boot-creator.sh <output folder for screenshots and the log, outside any repository>
-# env:   GALLIUM_DRIVER=d3d12|llvmpipe, SLOW=<wait multiplier>, WINEDEBUG
+# env:   GALLIUM_DRIVER=d3d12|llvmpipe, SLOW=<whole-number wait multiplier>, WINEDEBUG
+# Run it as the same user that ran setup.sh, so it finds the same prefix.
 . "$(dirname "$0")/env.sh"
 OUT="${1:?usage: boot-creator.sh <output folder>}"
 S="${SLOW:-1}"
 export WINEDEBUG="${WINEDEBUG:-+fps,err+all,fixme-all}" WINEDLLOVERRIDES="mscoree,mshtml="
 mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)   # absolute, because the game is launched from its own folder
 cd "$GAME_DIR/SporebinEP1" || exit 1
 wineserver -k 2>/dev/null; sleep 1
 T0=$(date +%s)
