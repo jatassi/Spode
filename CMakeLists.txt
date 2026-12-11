@@ -31,6 +31,9 @@ if(NOT ZLIB_FOUND)
   add_library(ZLIB::ZLIB ALIAS zlibstatic)
 endif()
 
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+include(Dawn)
+
 add_subdirectory(src)
 add_subdirectory(apps/spode)
 add_subdirectory(apps/dbpf-roundtrip)

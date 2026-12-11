@@ -6,7 +6,7 @@ The original game executable and EA game data are not included in this repositor
 
 ## Build
 
-Needs CMake 3.25 or newer, Ninja and a C++20 compiler. zlib is used from the system if it is installed, and downloaded and built otherwise.
+Needs CMake 3.25 or newer, Ninja and a C++20 compiler. zlib is used from the system if it is installed, and downloaded and built otherwise. Dawn (WebGPU) is downloaded as the static library the Dawn project publishes, for Linux on x86-64; on other platforms install Dawn and set `Dawn_DIR`. The render test needs a software Vulkan driver (on Ubuntu, the `mesa-vulkan-drivers` package).
 
 ```sh
 cmake --preset debug
@@ -20,7 +20,7 @@ Presets: `debug`, `release`, and `ci` (release with warnings as errors).
 
 | Path | Contents |
 | --- | --- |
-| `src/spode/` | The engine library, `spode_core` |
+| `src/spode/` | The engine library, `spode_core`, and the WebGPU layer, `spode_gpu` |
 | `apps/spode/` | The game executable |
 | `apps/dbpf-roundtrip/` | `spode-dbpf-roundtrip`, which checks that game packages read and write back unchanged |
 | `apps/prop-roundtrip/` | `spode-prop-roundtrip`, which checks that the PROP files in game packages read and write back unchanged |
