@@ -1,4 +1,4 @@
-// Exports what functions point at, other than by calling: strings and other functions. It is
+// Exports what functions point at, other than by calling: strings, functions and tables. It is
 // the evidence tag-libraries.py uses to tell library code from game code. Read-only.
 // Arg 1: output folder. Files, tab-separated with a header row:
 //   strings.tsv      address, text (printable ASCII or UTF-16 strings of 4 to 300 characters that
@@ -51,7 +51,7 @@ public class ExportRefs extends GhidraScript {
     @Override
     public void run() throws Exception {
         String[] args = getScriptArgs();
-        if (args.length < 1) throw new IllegalArgumentException("usage: ExportStrings.java <outDir>");
+        if (args.length < 1) throw new IllegalArgumentException("usage: ExportRefs.java <outDir>");
         Path dir = Paths.get(args[0]);
         Files.createDirectories(dir);
         mem = currentProgram.getMemory();

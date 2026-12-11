@@ -14,14 +14,16 @@ How a function comes to belong to a library, in the order tried:
              compiler's run-time, Ghidra's function-ID database named it. Run-time functions
              are tagged this way only; the rules below do not spread from them.
   reached    A function of the library calls it, holds its address, or refers to a table of
-             function pointers that lists it, and it lies within NEAR bytes of a function the
-             library already has. Libraries do not call game code directly, and the linker
-             keeps a library's functions together, so both must hold.
-  table      It sits in a table of at most TABLE function pointers of which at least half
+             at most TABLE distinct functions that lists it, and it lies within NEAR bytes of a
+             function the library already has. Libraries do not call game code directly, and
+             the linker keeps a library's functions together, so both must hold. The distance
+             is measured from any function the library has, so it can chain outward in steps
+             of NEAR; `libraries.span_bytes` records how far each library ended up reaching.
+  table      It sits in a table of at most TABLE distinct functions of which at least half
              already belong to one library and none to another, and within NEAR bytes of that
              library. These are virtual functions that nothing calls directly.
-  between    The nearest tagged functions within WINDOW places on both sides belong to the
-             library, and everything it calls is library code too.
+  between    It lies in a gap of fewer than WINDOW functions between two functions of the
+             library, and everything it calls (possibly nothing) is library code too.
 
 Nothing here reads a name, address or number from any other project.
 """
@@ -36,9 +38,9 @@ TABLE = 64
 LIBRARIES = {
     "zlib": r"(deflate|inflate) 1\.\d|incorrect header check|invalid distance too far back"
             r"|invalid block type|need dictionary|incorrect data check",
-    "libpng": r"png_|PNG |Not a PNG|MNG features|libpng",
-    "libjpeg": r"Bogus |JPEGMEM|Thomas G\. Lane|\d-[A-Z][a-z][a-z]-9\d",
-    "openssl": r"OpenSSL|\.\\crypto\\|\.\\ssl\\",
+    "libpng": r"png_|PNG unsigned integer|Not a PNG|MNG features|libpng",
+    "libjpeg": r"Bogus (message code|marker length|D[QHA][TC] )|JPEGMEM|Thomas G\. Lane|7-Feb-96",
+    "openssl": r"(?<!/)OpenSSL|\.\\crypto\\|\.\\ssl\\",
     "havok": r"^hk[A-Z]\w+$|hk\w+\.(cpp|h|inl)|Havok (libs|Physics|Account)",
     "renderware-audio": r"rw::audio::core::",
     "eatext": r"^EAText/",
@@ -81,7 +83,9 @@ def main():
     for a, b in rows(t + "pointer_refs.tsv"):
         leads[int(a, 16)].add(int(b, 16))
     for a, table in rows(t + "table_refs.tsv"):
-        leads[int(a, 16)] |= slots.get(int(table, 16), set())
+        targets = slots.get(int(table, 16), set())
+        if len(targets) <= TABLE:       # a longer run is several tables that could not be split
+            leads[int(a, 16)] |= targets
     for a in leads:
         leads[a] = {b for b in leads[a] if b in place and b != a}
 
@@ -100,6 +104,8 @@ def main():
 
     for a, name in db.execute(
             "select address, name from functions where kind='function' and source='ANALYSIS'"):
+        # Ghidra gives the ANALYSIS source to names from its function-ID database and its
+        # demangler; the prefixes keep the compiler's helpers.
         if name.startswith(("__", "`")) or name in ("_atexit", "_onexit"):
             add(a, RUNTIME, "signature")
     for library, signature in LIBRARIES.items():
@@ -165,19 +171,27 @@ def main():
     db.execute("drop table if exists libraries")
     db.execute("create table libraries (name text primary key, functions integer, bytes integer,"
                " by_signature integer, reached integer, by_table integer, filled_between integer,"
-               " leads_refused_as_far integer, calls_to_untagged integer)")
+               " leads_refused_as_far integer, calls_to_untagged integer, span_bytes integer)")
     db.execute("drop view if exists work_functions")
     db.execute("create view work_functions as"
                " select * from functions where kind = 'function' and library is null")
     for library in sorted(members):
         m = members[library]
         by = collections.Counter(why[a] for a in m)
-        db.execute("insert into libraries values (?,?,?,?,?,?,?,?,?)",
+        # The span leaves out stray functions more than 16 * NEAR from the rest.
+        runs = [[m[0], m[0]]]
+        for a in m[1:]:
+            if a - runs[-1][1] > 16 * NEAR:
+                runs.append([a, a])
+            runs[-1][1] = a
+        span = max(hi - lo for lo, hi in runs)
+        db.execute("insert into libraries values (?,?,?,?,?,?,?,?,?,?)",
                    (library, len(m), sum(size[a] for a in m), by["signature"], by["reached"],
-                    by["table"], by["between"], far[library], loose[library]))
+                    by["table"], by["between"], far[library], loose[library], span))
         print(f"{library}: functions={len(m)} bytes={sum(size[a] for a in m)}"
               f" signature={by['signature']} reached={by['reached']} table={by['table']}"
-              f" between={by['between']} farLeads={far[library]} callsToUntagged={loose[library]}")
+              f" between={by['between']} farLeads={far[library]} callsToUntagged={loose[library]}"
+              f" spanBytes={span}")
     db.commit()
     total = len(functions)
     print(f"ordinary functions={total} library={len(tag)} work={total - len(tag)}")

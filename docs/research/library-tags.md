@@ -1,9 +1,9 @@
 # T5: Library code set aside
 
-**Result: 3,211 of the 89,688 ordinary functions in the work-graph database are tagged as library
-code, and a view named `work_functions` lists the 86,477 that remain.** The tags are cautious:
+**Result: 3,208 of the 89,688 ordinary functions in the work-graph database are tagged as library
+code, and a view named `work_functions` lists the 86,480 that remain.** The tags are cautious:
 they claim a function only on evidence from our own copy, so they miss library code more often
-than they claim game code. Up to about 3,700 more functions sit inside the libraries' address
+than they claim game code. Up to about 4,000 more functions sit inside the libraries' address
 spans without a tag. Measured on the operator's PC on 2026-12-11, on the database from
 [ghidra-export.md](ghidra-export.md).
 
@@ -32,37 +32,43 @@ executable.
 `tools/workgraph/tag-libraries.py` reads the database and the reference tables that
 `ExportRefs.java` writes. Its rules, in order:
 
-1. **Signature.** The function refers to a string that only one library has.
-2. **Reached.** A function of the library calls it, holds its address or refers to a table that
-   lists it, and it lies within 64 KB of a function the library already has. A library does not
-   call game code directly, and the linker keeps a library together, so both must hold.
-3. **Table.** It is in a table of at most 64 function pointers of which at least half already
-   belong to one library, and it lies within 64 KB of that library.
-4. **Between.** The nearest tagged functions within eight places on both sides belong to the
-   library, and everything the function calls is already tagged.
+1. **Signature.** The function refers to a string that matches the library's pattern in the
+   script. The patterns matched 350 distinct strings on our copy. All of them were read, and all
+   are the libraries' own text.
+2. **Reached.** A function of the library calls it, holds its address or refers to a table of at
+   most 64 distinct functions that lists it, and it lies within 64 KB of a function the library
+   already has. A library does not call game code directly, and the linker keeps a library
+   together, so both must hold.
+3. **Table.** It is in a table of at most 64 distinct functions of which at least half already
+   belong to one library and none to another, and it lies within 64 KB of that library.
+4. **Between.** It lies in a gap of fewer than eight functions between two functions of the
+   library, and everything it calls is already tagged. A function that calls nothing passes.
 
 The rules repeat until nothing changes. Run-time helpers are tagged by name only and nothing
-spreads from them.
+spreads from them. They are the functions that Ghidra's analysis named with the compiler's `__`
+or backtick prefix, plus `_atexit` and `_onexit`.
 
 ## What was tagged
 
-| Library | Functions | Bytes | By signature | Reached | By table | Between | Calls to untagged code |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| OpenSSL | 1,301 | 309,737 | 249 | 667 | 26 | 359 | 0 |
-| Havok | 1,178 | 335,747 | 208 | 777 | 46 | 147 | 79 |
-| EAText | 265 | 52,774 | 8 | 220 | 2 | 35 | 195 |
-| libpng | 216 | 80,720 | 15 | 156 | 0 | 45 | 0 |
-| expat | 128 | 41,644 | 1 | 80 | 17 | 30 | 0 |
-| RenderWare audio | 57 | 14,099 | 10 | 27 | 6 | 14 | 8 |
-| Compiler run-time | 31 | 3,050 | 31 | 0 | 0 | 0 | 7 |
-| libjpeg | 30 | 3,798 | 2 | 28 | 0 | 0 | 2 |
-| zlib | 5 | 7,862 | 2 | 2 | 0 | 1 | 0 |
-| **Total** | **3,211** | **849,431** | 526 | 1,957 | 97 | 631 | 291 |
+| Library | Functions | Bytes | By signature | Reached | By table | Between | Calls to untagged code | Span |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| OpenSSL | 1,298 | 309,514 | 247 | 667 | 26 | 358 | 0 | 437 KB |
+| Havok | 1,178 | 335,747 | 208 | 777 | 46 | 147 | 79 | 757 KB |
+| EAText | 265 | 52,774 | 8 | 220 | 2 | 35 | 195 | 151 KB |
+| libpng | 216 | 80,720 | 15 | 156 | 0 | 45 | 0 | 91 KB |
+| expat | 128 | 41,644 | 1 | 80 | 17 | 30 | 0 | 81 KB |
+| RenderWare audio | 57 | 14,099 | 10 | 27 | 6 | 14 | 8 | 143 KB |
+| Compiler run-time | 31 | 3,050 | 31 | 0 | 0 | 0 | 7 | scattered |
+| libjpeg | 30 | 3,798 | 2 | 28 | 0 | 0 | 2 | 72 KB |
+| zlib | 5 | 7,862 | 2 | 2 | 0 | 1 | 0 | 7 KB |
+| **Total** | **3,208** | **849,208** | 524 | 1,957 | 97 | 630 | 291 | |
 
-That is 3.6% of the ordinary functions and 5.5% of their bytes. The work graph keeps 86,477
-functions and 14,726,244 bytes.
+That is 3.6% of the ordinary functions and 5.5% of their bytes. The work graph keeps 86,480
+functions and 14,726,467 bytes.
 
-The last column counts direct calls from a library's functions to code that no library claims.
+"Calls to untagged code" counts pairs of caller and callee where a library's function calls code
+that no library claims. "Span" is the distance from the first to the last function of the
+library's main group.
 For OpenSSL, libpng, expat and zlib it is zero, which is what a self-contained library looks like.
 Most of Havok's 79 go to small stubs at the very end of the code. EAText's 195 go to other EA
 code it is built on, such as memory allocators.
@@ -70,8 +76,10 @@ code it is built on, such as memory allocators.
 ## In the database
 
 - `functions.library` is the library's name or null, and `functions.library_evidence` is
-  `signature`, `reached`, `table` or `between`.
-- `libraries` has one row per library with the counts above.
+  `signature`, `reached`, `table` or `between`. The library names are `openssl`, `havok`,
+  `eatext`, `libpng`, `expat`, `renderware-audio`, `msvc-runtime`, `libjpeg` and `zlib`.
+- `libraries` has one row per library with the counts above, its span in bytes, and the number
+  of leads refused for being too far away.
 - `work_functions` is a view of the functions whose kind is `function` and whose library is null.
   Later tasks should read this view.
 
@@ -80,11 +88,17 @@ one stays as `spore-graph-v1`.
 
 ## Limits
 
-- **Tags miss library code.** Between each library's first and last tagged function there are
-  about 6,900 functions, and 3,177 of them are tagged. The rest are mostly virtual functions that
-  nothing reaches by a direct call, in classes whose tables are not yet half tagged. Havok is the
-  largest gap: 1,178 tagged out of 3,090 in its spans. Some of the untagged ones belong to
+- **Tags miss library code.** Inside the libraries' address groups there are about 7,200
+  functions, and 3,177 of them are tagged (the run-time helpers aside). The rest are mostly
+  virtual functions that nothing reaches by a direct call, in classes whose tables are not yet
+  half tagged. Havok is the largest gap: 1,178 tagged out of 3,405. libjpeg is thin for the same
+  reason: it calls most of its code through pointers it stores as it runs. Some of the untagged ones belong to
   neighbors that have no signature, so the gap is an upper bound.
+- **The 64 KB limit chains.** It is measured from any function the library already has, not
+  from a signature, so a library can grow outward in steps. The span column shows how far each
+  one went. Havok needs this, because its signature functions are sparse. Where a library calls
+  untagged code (Havok and EAText above), distance was the only thing that kept that code out,
+  so functions near the edge of those two are the least certain tags.
 - **Neighboring libraries blur.** When two libraries sit side by side and one calls the other,
   the callee can get the caller's name. zlib shows only 5 functions because libpng reached most
   of zlib first. The function is still excluded, under the wrong library's name.
