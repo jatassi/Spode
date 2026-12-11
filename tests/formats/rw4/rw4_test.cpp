@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "check.hpp"
+#include "../check.hpp"
 #include "spode/formats/format_error.hpp"
 
 using namespace spode::formats;
@@ -113,10 +113,9 @@ void test_writer_refuses() {
   CHECK_THROWS(write_rw4(file), std::invalid_argument);
   file.sections[0].alignment = 0;
   CHECK_THROWS(rw4_layout(file), std::invalid_argument);
-  // Two sections that fit apart but pass 4 GB once the second is aligned.
+  // The first section lands at 2 GB; aligning the second would pass 4 GB.
   file = sample_model();
   file.sections[2].alignment = 0x80000000;
-  file.sections.push_back({0x20005, 0x80000000, {1}});
   file.sections.push_back({0x20005, 0x80000000, {1}});
   CHECK_THROWS(rw4_layout(file), std::invalid_argument);
 }

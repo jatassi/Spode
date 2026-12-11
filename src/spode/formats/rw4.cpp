@@ -4,6 +4,7 @@
 #include <bit>
 #include <limits>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 
 #include "spode/formats/format_error.hpp"
@@ -34,6 +35,16 @@ constexpr std::uint32_t kSubReferenceSpare = 24;
 
 std::uint32_t types_size(const Rw4File& file) {
   return 12 + 4 * static_cast<std::uint32_t>(std::size(kFixedTypes) + file.types.size());
+}
+
+// Each listed type's place in the header's type list; the first place if a
+// type is listed twice.
+std::unordered_map<std::uint32_t, std::uint32_t> type_indexes(const Rw4File& file) {
+  std::unordered_map<std::uint32_t, std::uint32_t> indexes;
+  for (std::size_t i = 0; i < file.types.size(); ++i) {
+    indexes.try_emplace(file.types[i], static_cast<std::uint32_t>(std::size(kFixedTypes) + i));
+  }
+  return indexes;
 }
 
 // Adds up offsets, and throws once they pass what a 32-bit field holds.
@@ -67,9 +78,10 @@ Rw4Layout rw4_layout(const Rw4File& file) {
       file.types.size() > std::numeric_limits<std::uint32_t>::max() / 8) {
     throw std::invalid_argument("rw4: too many sections, sub-references or types");
   }
+  const auto indexes = type_indexes(file);
   for (const Rw4Section& section : file.sections) {
     if (!std::has_single_bit(section.alignment)) throw std::invalid_argument("rw4: an alignment is not a power of two");
-    if (section.type != kRw4BaseResource && std::ranges::find(file.types, section.type) == file.types.end()) {
+    if (section.type != kRw4BaseResource && !indexes.contains(section.type)) {
       throw std::invalid_argument("rw4: a section's type is not in the file's list of types");
     }
   }
@@ -139,13 +151,12 @@ std::vector<std::uint8_t> write_rw4(const Rw4File& file) {
   for (const std::uint32_t field : manifest) put32(out, std::exchange(at, at + 4), field);
 
   // The sections and their table. A buffer's offset counts from the first buffer.
+  const auto indexes = type_indexes(file);
   for (std::size_t i = 0; i < file.sections.size(); ++i) {
     const Rw4Section& section = file.sections[i];
     std::copy(section.data.begin(), section.data.end(), out.begin() + layout.section_offsets[i]);
     const bool buffer = section.type == kRw4BaseResource;
-    const auto type_index =
-        buffer ? kBaseResourceTypeIndex
-               : static_cast<std::uint32_t>(std::size(kFixedTypes) + (std::ranges::find(file.types, section.type) - file.types.begin()));
+    const std::uint32_t type_index = buffer ? kBaseResourceTypeIndex : indexes.at(section.type);
     const std::uint32_t row[] = {layout.section_offsets[i] - (buffer ? layout.buffers_offset : 0), 0,
                                  static_cast<std::uint32_t>(section.data.size()), section.alignment, type_index, section.type};
     at = layout.table_offset + kTableRowSize * i;
