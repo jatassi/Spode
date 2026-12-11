@@ -178,7 +178,7 @@ static void test_round_trip_sees_every_field() {
     }
     // Records that only a later tick has, and no state hashes at all.
     Golden sparse = base;
-    std::swap(sparse.ticks[0], sparse.ticks[1]);
+    sparse.ticks = {base.ticks[1], base.ticks[0]};
     sparse.state_names.clear();
     for (Tick& tick : sparse.ticks) tick.state.clear();
     variants.push_back(sparse);
@@ -235,7 +235,7 @@ static void test_rejects_rule_breaks() {
     REJECTS(spliced(0, 1, {'X'}), "bad magic");
     REJECTS(spliced(8, 9, {1}), "unsupported version");
     REJECTS(spliced(12, 13, {1}), "reserved flags are set");
-    REJECTS(spliced(27 + 94, 27 + 95, {0x02}), "tape is not a valid tape");  // a dt, so the tape's checksum fails
+    REJECTS(spliced(27 + 94, 27 + 95, {0x02}), "tape is not a valid tape");  // so the tape's checksum fails
     REJECTS(spliced(168, 172, {0xFF, 0xFF, 0xFF, 0xFF}), "truncated run description");
     REJECTS(spliced(196, 200, {0, 0, 0, 0}), "sample_rate and channels must both be zero or both nonzero");
     REJECTS(spliced(200, 201, {0}), "sample_rate and channels must both be zero or both nonzero");
@@ -249,6 +249,8 @@ static void test_rejects_rule_breaks() {
     REJECTS(spliced(321, 321, slice(308, 321)), "records of a tick are out of order");  // AUDIO twice
     REJECTS(spliced(248, 248, slice(293, 308)), "records of a tick are out of order");  // IMAGE before FRAME
     REJECTS(spliced(294, 302, {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}), "truncated record");
+    // 2007567422 x 3062868337 pixels is 2^64 + 26 bytes, which wraps to 26.
+    REJECTS(spliced(294, 302, {0x3E, 0x08, 0xA9, 0x77, 0xF1, 0x9F, 0x8F, 0xB6}), "truncated record");
     REJECTS(spliced(309, 313, {0xFF, 0xFF, 0xFF, 0xFF}), "truncated record");
     REJECTS(spliced(309, 313, {0, 0, 0, 0}), "empty AUDIO record");
     REJECTS(spliced(339, 340, {3}), "END tick_count does not match");
@@ -281,13 +283,16 @@ static void test_encode_rejects() {
     REJECTS(g.ticks[1].state.pop_back(), "tick does not have one state hash per state name");
     REJECTS(g.ticks[0].calls[0].function = 2, "call names a function outside the table");
     REJECTS(g.ticks[0].image->rgb.pop_back(), "image data is not width x height x 3 bytes");
+    REJECTS(g.ticks[0].image->rgb.push_back(0), "image data is not width x height x 3 bytes");
     REJECTS(g.ticks[0].image->width = 3, "image data is not width x height x 3 bytes");
+    REJECTS(g.ticks[0].image = (Image{65536, 65536, {}}), "image data is not width x height x 3 bytes");
     REJECTS(g.ticks[0].audio.pop_back(), "audio is not a whole number of sample frames");
     REJECTS((g.sample_rate = 0, g.channels = 0), "audio in a golden without channels");
 #undef REJECTS
     Golden long_names = base;  // strings of exactly the longest length are fine
     long_names.recorder.assign(65535, 'x');
     long_names.functions[0].assign(65535, 'y');
+    long_names.state_names[1].assign(65535, 'z');
     Bytes encoded;
     std::string error;
     Golden decoded;
