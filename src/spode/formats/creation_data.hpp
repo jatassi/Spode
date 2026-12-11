@@ -23,7 +23,7 @@ namespace spode::formats {
 
 struct CreationHeader {
   // 5 or 6. Version 6 adds `parent_id`.
-  std::uint32_t version = 6;
+  std::uint32_t version = 5;
   // The creation's resource key. In the game's packages the instance and the
   // group equal those of the PNG resource itself.
   ResourceKey key;
