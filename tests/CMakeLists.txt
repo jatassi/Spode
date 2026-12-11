@@ -2,7 +2,7 @@ add_executable(spode_version_test version_test.cpp)
 target_link_libraries(spode_version_test PRIVATE spode_core spode_warnings)
 add_test(NAME version COMMAND spode_version_test "${PROJECT_VERSION}")
 
-foreach(name creation_data creation_png dbpf name_hash png prop refpack rw4 shader_package)
+foreach(name creation_data creation_png dbpf material_links name_hash png prop refpack shader_fragments shader_package)
   add_executable(spode_${name}_test formats/${name}_test.cpp)
   target_link_libraries(spode_${name}_test PRIVATE spode_core spode_warnings)
   add_test(NAME ${name} COMMAND spode_${name}_test)
@@ -27,6 +27,10 @@ add_executable(spode_compare_buffer_test formats/compare_buffer_test.cpp)
 target_include_directories(spode_compare_buffer_test PRIVATE ${PROJECT_SOURCE_DIR}/apps/dbpf-roundtrip)
 target_link_libraries(spode_compare_buffer_test PRIVATE spode_warnings)
 add_test(NAME compare_buffer COMMAND spode_compare_buffer_test)
+
+add_executable(spode_rw4_test formats/rw4_test.cpp)
+target_link_libraries(spode_rw4_test PRIVATE spode_core spode_warnings)
+add_test(NAME rw4 COMMAND spode_rw4_test)
 
 # The round-trip tool, run on packages that a helper writes into the build tree.
 add_executable(spode_make_sample_packages formats/make_sample_packages.cpp)
