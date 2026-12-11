@@ -11,9 +11,12 @@
 #include "spode/formats/creation_data.hpp"
 #include "spode/formats/creation_png.hpp"
 #include "spode/formats/dbpf.hpp"
+#include "spode/formats/material_links.hpp"
 #include "spode/formats/png.hpp"
 #include "spode/formats/prop.hpp"
 #include "spode/formats/refpack.hpp"
+#include "spode/formats/shader_fragments.hpp"
+#include "spode/formats/shader_package.hpp"
 #include "spode/formats/spore_model.hpp"
 
 using namespace spode::formats;
@@ -201,5 +204,65 @@ int main(int argc, char** argv) {
   chunk.insert(chunk.end(), magic.begin(), magic.end());
   const Bytes differs_file = write_png(differs);
   save("creations-differ/a.png", std::string(differs_file.begin(), differs_file.end()));
+
+  // Packages for spode-smt-roundtrip. The good one holds a shader package (stored compressed), a
+  // shader fragments file, a material links file and a resource of another type. The made-up
+  // bytecode is also saved by itself, to compare with what the tool extracts.
+  const Bytes vertex_code = {0x00, 0x03, 0xFE, 0xFF, 'v', 's', '!', '!'};
+  const Bytes pixel_code = {0x00, 0x03, 0xFF, 0xFF, 'p', 's'};
+  ShaderPackage shaders;
+  StandardShader& standard = shaders.standard_shaders.emplace_back();
+  standard.header.id = 0xABCDEF01;
+  StandardShaderEntry& pair = standard.entries.emplace_back();
+  pair.index = 2;
+  pair.vertex_bytecode = vertex_code;
+  pair.pixel_bytecode = pixel_code;
+  standard.entries.emplace_back().index = 5;  // no bytecode: nothing to extract
+  shaders.builders.emplace_back().entries.emplace_back().vertex_selectors.emplace_back().fragment_index = 1;
+  shaders.vertex_shaders.emplace_back().bytecode = vertex_code;
+  shaders.pixel_shaders.emplace_back();  // no bytecode
+  shaders.pixel_shaders.emplace_back().bytecode = Bytes(40, 0x77);
+  shaders.name = "Sample";
+  const Bytes shader_file = write_shader_package(shaders);
+  ShaderFragments fragments;
+  fragments.vertex_fragments.resize(kVertexFragmentCount);
+  fragments.pixel_fragments.resize(kPixelFragmentCount);
+  fragments.vertex_fragments[0].flags = fragments.vertex_fragments[9].flags = kFragmentDefined;
+  fragments.pixel_fragments[3].flags = kFragmentDefined | kFragmentHasName;
+  fragments.pixel_fragments[3].name = "sample";
+  const Bytes fragments_file = write_shader_fragments(fragments);
+  const Bytes links_file = write_material_links(MaterialLinks{{{7, 1, {{1, 2}, {3, 4}}}, {8, 1, {}}}});
+  const auto build_smt = [&](const Bytes& shader_bytes, std::uint32_t links_group) {
+    const std::vector<Bytes> stored = {refpack_compress(shader_bytes), fragments_file, links_file, hello};
+    const std::uint32_t groups[] = {kSmtShaderPackageGroup, kSmtShaderFragmentsGroup, links_group, 0};
+    DbpfPackage package;
+    for (std::size_t i = 0; i < stored.size(); ++i) {
+      DbpfEntry entry;
+      entry.key = {i < 3 ? kSmtResourceType : 9, groups[i], 3};
+      entry.stored_size = entry.memory_size = static_cast<std::uint32_t>(stored[i].size());
+      package.entries.push_back(entry);
+    }
+    package.entries[0].memory_size = static_cast<std::uint32_t>(shader_bytes.size());
+    package.entries[0].compression = kDbpfStoredRefPack;
+    std::ostringstream packed_out;
+    write_dbpf(packed_out, package, [&](std::size_t i) { return stored[i]; });
+    return packed_out.str();
+  };
+  save("smt-good/sub/a.package", build_smt(shader_file, kSmtMaterialLinksGroup));
+  save("smt-expected/vertex.vso", std::string(vertex_code.begin(), vertex_code.end()));
+  save("smt-expected/pixel.pso", std::string(pixel_code.begin(), pixel_code.end()));
+  save("smt-expected/pixel-1.pso", std::string(40, 0x77));
+  // Three ways to fail: a shader package cut short, one with a byte added, and an .smt file in an unknown group.
+  Bytes cut_shaders = shader_file;
+  cut_shaders.pop_back();
+  save("smt-cut/a.package", build_smt(cut_shaders, kSmtMaterialLinksGroup));
+  Bytes long_shaders = shader_file;
+  long_shaders.push_back(0);
+  save("smt-long/a.package", build_smt(long_shaders, kSmtMaterialLinksGroup));
+  save("smt-group/a.package", build_smt(shader_file, 0x40212009));
+  // For the extraction's failures: a package whose folder of extracted files gets the same name as the
+  // good package's, and a file where the tool would make its output folder.
+  save("smt-good-twin/sub_a.package", build_smt(shader_file, kSmtMaterialLinksGroup));
+  save("smt-not-a-folder", "a file");
   return 0;
 }

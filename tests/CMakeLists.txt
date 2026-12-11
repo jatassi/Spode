@@ -127,6 +127,68 @@ target_link_libraries(spode_triangle_test PRIVATE spode_gpu spode_core spode_war
 add_test(NAME gpu_triangle COMMAND spode_triangle_test ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gpu/triangle.png
                                    ${CMAKE_CURRENT_BINARY_DIR}/triangle-actual.png)
 
+# The .smt round-trip tool, on packages from the same helper. It extracts the sample's made-up
+# bytecode into the build tree, and each extracted file is compared with what the helper saved.
+set(smt_extracted ${CMAKE_CURRENT_BINARY_DIR}/smt-extracted)
+add_test(NAME smt_roundtrip_good COMMAND spode-smt-roundtrip --extract ${smt_extracted} ${sample_packages}/smt-good)
+set_tests_properties(smt_roundtrip_good PROPERTIES FIXTURES_REQUIRED sample_packages FIXTURES_SETUP smt_extracted
+  PASS_REGULAR_EXPRESSION
+  "^ok    sub/a.package: 3 .smt files\n\npackages: 1, .smt files: 3, byte-identical after rewrite: 3\nshader packages: 1, holding 1 standard shaders with 2 entries, 1 shader builders with 1 entries, 1 assembled vertex shaders and 2 assembled pixel shaders\nshader fragments files: 1, holding 2 vertex fragments and 1 pixel fragments in use\nmaterial links files: 1, holding 2 materials that name 2 textures\nbytecode: 4 shaders, 62 bytes, 3 distinct\nextracted: 4 files\nRESULT: pass\n$")
+set(smt_folder ${smt_extracted}/sub_a.package/00000003)
+foreach(pair standard-0-abcdef01-2.vso=vertex.vso standard-0-abcdef01-2.pso=pixel.pso vertex-0.vso=vertex.vso pixel-1.pso=pixel-1.pso)
+  string(REPLACE "=" ";" pair ${pair})
+  list(GET pair 0 extracted)
+  list(GET pair 1 expected)
+  add_test(NAME smt_extracted_${extracted}
+           COMMAND ${CMAKE_COMMAND} -E compare_files ${smt_folder}/${extracted} ${sample_packages}/smt-expected/${expected})
+  set_tests_properties(smt_extracted_${extracted} PROPERTIES FIXTURES_REQUIRED "sample_packages;smt_extracted")
+endforeach()
+# Without --extract the tool reports the same counts and writes nothing.
+add_test(NAME smt_roundtrip_no_extract COMMAND spode-smt-roundtrip ${sample_packages}/smt-good/sub/a.package)
+set_tests_properties(smt_roundtrip_no_extract PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+  "^ok    a.package: 3 .smt files\n.*\nbytecode: 4 shaders, 62 bytes, 3 distinct\nRESULT: pass\n$")
+set(smt_cut_report "group 0x40212004, instance 0x3, shader package: the file ends early")
+set(smt_long_report "group 0x40212004, instance 0x3, shader package: there are bytes after the end")
+set(smt_group_report "group 0x40212009, instance 0x3, an .smt file in a group this tool does not know")
+foreach(case cut long group)
+  add_test(NAME smt_roundtrip_${case} COMMAND spode-smt-roundtrip ${sample_packages}/smt-${case})
+  set_tests_properties(smt_roundtrip_${case} PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
+  add_test(NAME smt_roundtrip_${case}_report COMMAND spode-smt-roundtrip ${sample_packages}/smt-${case})
+  set_tests_properties(smt_roundtrip_${case}_report PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+    # The "." after "failed" stands for a semicolon, which would split the expression into a list.
+    "^FAIL  a.package: 3 .smt files, 1 failed. first failure: ${smt_${case}_report}\n\npackages: 1, .smt files: 3, byte-identical after rewrite: 2\n.*RESULT: fail\n$")
+endforeach()
+# Extraction that cannot be done in full fails the run: a second package whose files would land on the
+# first one's (each test has an output folder of its own, emptied first), and an output folder that cannot be
+# made. Neither report may show where the output folder is.
+set(smt_twice ${CMAKE_CURRENT_BINARY_DIR}/smt-extracted-twice)
+add_test(NAME smt_extract_clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${smt_extracted} ${smt_twice} ${smt_twice}-report)
+set_tests_properties(smt_extract_clean PROPERTIES FIXTURES_SETUP smt_clean)
+set_tests_properties(smt_roundtrip_good PROPERTIES FIXTURES_REQUIRED "sample_packages;smt_clean")
+set(smt_collide_args ${sample_packages}/smt-good ${sample_packages}/smt-good-twin)
+set(smt_collide_report "^ok    sub/a.package: 3 .smt files\nFAIL  sub_a.package: 3 .smt files, 1 failed. first failure: group 0x40212004, instance 0x3, the output folder already holds standard-0-abcdef01-2.vso\n\n.*\nextracted: 4 files\nRESULT: fail\n$")
+set(smt_blocked_args ${sample_packages}/smt-good)
+set(smt_collide_folder ${smt_twice})
+set(smt_blocked_folder ${sample_packages}/smt-not-a-folder/out)
+set(smt_blocked_report "^FAIL  sub/a.package: 3 .smt files, 1 failed. first failure: group 0x40212004, instance 0x3, the output folder: [A-Za-z ]+\n\n.*\nextracted: 0 files\nRESULT: fail\n$")
+foreach(case collide blocked)
+  add_test(NAME smt_extract_${case} COMMAND spode-smt-roundtrip --extract ${smt_${case}_folder} ${smt_${case}_args})
+  set_tests_properties(smt_extract_${case} PROPERTIES FIXTURES_REQUIRED "sample_packages;smt_clean" WILL_FAIL TRUE)
+  add_test(NAME smt_extract_${case}_report COMMAND spode-smt-roundtrip --extract ${smt_${case}_folder}-report ${smt_${case}_args})
+  set_tests_properties(smt_extract_${case}_report PROPERTIES FIXTURES_REQUIRED "sample_packages;smt_clean"
+    PASS_REGULAR_EXPRESSION "${smt_${case}_report}")
+endforeach()
+add_test(NAME smt_roundtrip_garbage_exit_code COMMAND spode-smt-roundtrip ${sample_packages}/garbage)
+set_tests_properties(smt_roundtrip_garbage_exit_code PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
+add_test(NAME smt_roundtrip_none COMMAND spode-smt-roundtrip ${sample_packages}/good)
+set_tests_properties(smt_roundtrip_none PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+  "^\npackages: 3, .smt files: 0, .*no .smt files found\n$")
+add_test(NAME smt_roundtrip_none_exit_code COMMAND spode-smt-roundtrip ${sample_packages}/good)
+set_tests_properties(smt_roundtrip_none_exit_code PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
+add_test(NAME smt_roundtrip_garbage_report COMMAND spode-smt-roundtrip ${sample_packages}/garbage)
+set_tests_properties(smt_roundtrip_garbage_report PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+  "^FAIL  a.package: 0 .smt files. dbpf: the file is too short for a header\n.*RESULT: fail\n$")
+
 # Opens the spode window on a virtual display, on a software adapter, and
 # presents three cleared frames. A WebGPU error ends spode before the last line.
 find_program(XVFB_RUN xvfb-run)
