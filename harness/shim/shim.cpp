@@ -434,6 +434,7 @@ void* hook(const char* dll, const char* function, void* replacement) {
 
 void load_tsc_sites(const std::string& path) {
     FILE* f = path.empty() ? nullptr : std::fopen(path.c_str(), "r");
+    if (!f && !path.empty()) logf("cannot open the rdtsc list %s; seeds are not virtualized\n", path.c_str());
     if (!f) return;
     unsigned long at;
     int patched = 0;

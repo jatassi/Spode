@@ -2,7 +2,8 @@
 
 **Result: a tape recorded from the original game replays into a fresh launch of it.** The tape
 covers 4,240 frames from launch to the creature creator. Three replays each reached the creator
-with every taped event delivered, and with the same random starting creature as the recording.
+with every taped event delivered. The two that rendered showed the same random starting creature
+as the recording; the third rendered nothing, so its creature was not seen.
 Measured in the Wine oracle on the operator's PC on 2026-12-11, GOG build 3.1.0.29.
 
 The shim is in [harness/shim](../../harness/shim/README.md), which says what it virtualizes.

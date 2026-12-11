@@ -20,6 +20,8 @@ OUT=$(cd "$OUT" && pwd); TAPE="$(cd "$(dirname "$TAPE")" && pwd)/$(basename "$TA
 rm -f "$TAPE.stop" "$OUT/shim.log"; [ "$MODE" = record ] && rm -f "$TAPE"
 export WINEDEBUG="${WINEDEBUG:-err+all,fixme-all}" WINEDLLOVERRIDES="mscoree,mshtml=;dinput8=n,b${NULL_D3D9:+;d3d9=n}"
 export SPODE_SHIM="$MODE" SPODE_TAPE="$(winepath -w "$TAPE")" SPODE_SHIM_LOG="$(winepath -w "$OUT/shim.log")"
+[ -z "$TSC_SITES" ] || [ -r "$TSC_SITES" ] || { echo "cannot read $TSC_SITES"; exit 1; }
+[ -n "$ADDRS" ] && export ADDRS="$(cd "$(dirname "$ADDRS")" && pwd)/$(basename "$ADDRS")"
 [ -n "$TSC_SITES" ] && export SPODE_SHIM_TSC_SITES="$(winepath -w "$TSC_SITES")"
 [ -n "$FAST" ] && export SPODE_SHIM_FAST=1
 cd "$GAME_DIR/SporebinEP1" || exit 1
