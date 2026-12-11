@@ -5,7 +5,9 @@
 #   4. DiscoverFunctions.java       functions that are only reached through pointers
 #   5. TextCoverage.java            how much code is still outside functions
 #   6. ExportTables.java            tab-separated tables
-#   7. build-db.py                  the SQLite file
+#   7. ExportRefs.java              what each function points at (strings, functions, tables)
+#   8. build-db.py                  the SQLite file
+#   9. tag-libraries.py             marks library functions in the SQLite file
 # Everything it writes goes under -ProjectDir, which must be outside any repository: the project,
 # the tables and the database are derived from the game and are private.
 # Usage: pwsh -File rebuild.ps1 -Exe <SporeApp.exe> [-ProjectDir <dir>]
@@ -49,5 +51,7 @@ Step 'symbol map again'         { & $run @common -Script ImportSporeSDK.java -Sc
 Step 'discover functions'       { & $run @common -Script DiscoverFunctions.java -ScriptArgs (Join-Path $ProjectDir 'discovered.tsv') -Write | Out-Null }
 Step 'coverage'                 { & $run @common -Script TextCoverage.java | Out-Null }
 Step 'export tables'            { & $run @common -Script ExportTables.java -ScriptArgs @($tables, (Join-Path $ProjectDir "discovered.tsv")) | Out-Null }
+Step 'export references'        { & $run @common -Script ExportRefs.java -ScriptArgs @($tables) | Out-Null }
 Step 'build database'           { & python (Join-Path $PSScriptRoot 'build-db.py') $tables (Join-Path $ProjectDir 'spore-graph.sqlite') --exe $Exe }
+Step 'tag libraries'            { & python (Join-Path $PSScriptRoot 'tag-libraries.py') (Join-Path $ProjectDir 'spore-graph.sqlite') $tables }
 Select-String -Path (Join-Path $logs '*-script.log') -Pattern 'java> ' | ForEach-Object { $_.Line -replace '^.*INFO\s+', '' }
