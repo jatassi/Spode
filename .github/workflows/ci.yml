@@ -1,0 +1,40 @@
+name: ci
+
+# Builds Spode and runs its tests. Runs code from the pull request, so it gets a
+# read-only token and no secrets. The guard workflow is separate and runs from main.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (${{ matrix.cxx }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    env:
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Ninja if missing
+        run: command -v ninja || (sudo apt-get update && sudo apt-get install -y ninja-build)
+      - name: Configure
+        run: cmake --preset ci
+      - name: Build
+        run: cmake --build --preset ci
+      - name: Test
+        run: ctest --preset ci
+      - name: Check that the EA-file guard test ran
+        run: ctest --preset ci -R '^guard_blocks_ea_files$' --no-tests=error
