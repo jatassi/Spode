@@ -141,6 +141,12 @@ target_link_libraries(spode_triangle_test PRIVATE spode_gpu spode_core spode_war
 add_test(NAME gpu_triangle COMMAND spode_triangle_test ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gpu/triangle.png
                                    ${CMAKE_CURRENT_BINARY_DIR}/triangle-actual.png)
 
+# Draws a made-up box with the part renderer, the same way.
+add_executable(spode_part_renderer_test gpu/part_renderer_test.cpp)
+target_link_libraries(spode_part_renderer_test PRIVATE spode_gpu spode_core spode_warnings)
+add_test(NAME gpu_part_renderer COMMAND spode_part_renderer_test ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gpu/part-box.png
+                                        ${CMAKE_CURRENT_BINARY_DIR}/part-box-actual.png)
+
 # The .smt round-trip tool, on packages from the same helper. It extracts the sample's made-up
 # bytecode into the build tree, and each extracted file is compared with what the helper saved.
 set(smt_extracted ${CMAKE_CURRENT_BINARY_DIR}/smt-extracted)
