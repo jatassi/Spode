@@ -9,7 +9,7 @@
 namespace spode::formats {
 
 // The model of an adventure: what follows the header in the data of a creation
-// whose type is kAdventureType (see creation_data.hpp). Unlike the XML model
+// whose CreationHeader::key.type is kAdventureType (see creation_data.hpp). Unlike the XML model
 // of other creations (spore_model.hpp) it is binary, in four parts:
 //
 //   8 bytes   F9 D4 23 B5 11 00 00 00, the same in every adventure
