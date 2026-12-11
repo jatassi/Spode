@@ -6,8 +6,14 @@ add_library(spode_core STATIC
   spode/formats/prop.cpp
   spode/formats/refpack.cpp
   spode/formats/rw4.cpp
+  spode/formats/shader_package.cpp
   spode/formats/zlib_stream.cpp
   spode/version.cpp)
 target_include_directories(spode_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(spode_core PRIVATE SPODE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(spode_core PRIVATE spode_warnings ZLIB::ZLIB)
+
+# WebGPU through Dawn: device setup and reading images back.
+add_library(spode_gpu STATIC spode/gpu/gpu.cpp)
+target_include_directories(spode_gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(spode_gpu PUBLIC dawn::webgpu_dawn PRIVATE spode_warnings)

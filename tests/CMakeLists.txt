@@ -2,7 +2,7 @@ add_executable(spode_version_test version_test.cpp)
 target_link_libraries(spode_version_test PRIVATE spode_core spode_warnings)
 add_test(NAME version COMMAND spode_version_test "${PROJECT_VERSION}")
 
-foreach(name creation_data creation_png dbpf name_hash png prop refpack rw4)
+foreach(name creation_data creation_png dbpf name_hash png prop refpack rw4 shader_package)
   add_executable(spode_${name}_test formats/${name}_test.cpp)
   target_link_libraries(spode_${name}_test PRIVATE spode_core spode_warnings)
   add_test(NAME ${name} COMMAND spode_${name}_test)
@@ -96,3 +96,10 @@ set_tests_properties(creation_roundtrip_none PROPERTIES FIXTURES_REQUIRED sample
   "creations: 0, byte-identical after decode and re-encode: 0\n.*no creations found\n$")
 add_test(NAME creation_roundtrip_none_exit_code COMMAND spode-creation-roundtrip ${sample_packages}/good)
 set_tests_properties(creation_roundtrip_none_exit_code PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
+
+# Draws a triangle off screen on a software adapter (Mesa's lavapipe on Linux)
+# and compares it with a reference image.
+add_executable(spode_triangle_test gpu/triangle_test.cpp)
+target_link_libraries(spode_triangle_test PRIVATE spode_gpu spode_core spode_warnings)
+add_test(NAME gpu_triangle COMMAND spode_triangle_test ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gpu/triangle.png
+                                   ${CMAKE_CURRENT_BINARY_DIR}/triangle-actual.png)
