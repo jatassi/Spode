@@ -87,6 +87,9 @@ bool is_software_adapter(const wgpu::Adapter& adapter) {
 }
 
 std::vector<std::uint8_t> read_rgba(const Gpu& gpu, const wgpu::Texture& texture) {
+  if (texture.GetFormat() != wgpu::TextureFormat::RGBA8Unorm) {
+    throw std::runtime_error("read_rgba() only reads RGBA8Unorm textures");
+  }
   const std::uint32_t width = texture.GetWidth();
   const std::uint32_t height = texture.GetHeight();
   // Rows in a buffer that a texture is copied to start at multiples of 256 bytes.

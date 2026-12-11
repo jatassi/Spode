@@ -8,7 +8,7 @@ foreach(name creation_data creation_png dbpf name_hash png prop refpack shader_p
   add_test(NAME ${name} COMMAND spode_${name}_test)
 endforeach()
 
-add_test(NAME app_runs COMMAND spode)
+add_test(NAME app_runs COMMAND spode --version)
 set_tests_properties(app_runs PROPERTIES PASS_REGULAR_EXPRESSION "^Spode ${PROJECT_VERSION}\n$")
 
 # Proves the pull request guard rejects EA files. It runs the guard from this
@@ -103,3 +103,13 @@ add_executable(spode_triangle_test gpu/triangle_test.cpp)
 target_link_libraries(spode_triangle_test PRIVATE spode_gpu spode_core spode_warnings)
 add_test(NAME gpu_triangle COMMAND spode_triangle_test ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gpu/triangle.png
                                    ${CMAKE_CURRENT_BINARY_DIR}/triangle-actual.png)
+
+# Opens the spode window on a virtual display, on a software adapter, and
+# presents three cleared frames. A WebGPU error ends spode before the last line.
+find_program(XVFB_RUN xvfb-run)
+if(XVFB_RUN)
+  add_test(NAME app_window COMMAND ${XVFB_RUN} -a $<TARGET_FILE:spode> --software --frames 3)
+  set_tests_properties(app_window PROPERTIES PASS_REGULAR_EXPRESSION "frames presented: 3\n$")
+else()
+  message(WARNING "xvfb-run not found: the window test is not registered")
+endif()
