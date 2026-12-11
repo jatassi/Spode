@@ -26,6 +26,7 @@ Presets: `debug`, `release`, and `ci` (release with warnings as errors).
 | `harness/tape/` | Reader and writer for input tapes ([format](docs/tape-format-v0.md)) |
 | `harness/nulld3d9/` | A Direct3D 9 that renders nothing, for oracle runs with rendering off ([readme](harness/nulld3d9/README.md)) |
 | `tests/` | Tests run by `ctest`, including a test that the guard rejects EA files |
+| `tools/workgraph/` | Headless Ghidra pipeline that exports the private work-graph database ([note](docs/research/ghidra-export.md)) |
 | `tools/guard/` | The pull request guard |
 
 Agent rules are in [AGENTS.md](AGENTS.md).
