@@ -63,6 +63,8 @@ for tool in mull-runner cmake ninja python3 "$CXX"; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 export CXX
+# The plugin reads its configuration by path from inside the build directory.
+mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd)" || die "cannot create the output directory $OUT"
 
 status=0
 for target in "${TARGETS[@]}"; do
@@ -73,9 +75,11 @@ for target in "${TARGETS[@]}"; do
   dir="$OUT/$target"
   mkdir -p "$dir" || die "cannot create $dir"
 
-  # The plugin reads this file while it compiles, so a change to it must rebuild everything.
+  # The plugin reads this file while it compiles, so a change to it, or to the compiler or the
+  # plugin, must rebuild everything.
   config="$dir/mull.yml"
   {
+    echo "# built with $CXX and $MULL_PLUGIN"
     echo "mutators:"
     echo "  - cxx_all"
     echo "includePaths:"
@@ -94,6 +98,9 @@ for target in "${TARGETS[@]}"; do
     cmake -S "$ROOT" -B "$dir/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug >"$dir/build.log" 2>&1 &&
     cmake --build "$dir/build" --target "$test_program" >>"$dir/build.log" 2>&1 ||
     { tail -n 20 "$dir/build.log" >&2; die "$target: the build failed; the whole log is $dir/build.log"; }
+  # Without its configuration the plugin only warns and mutates with its defaults.
+  ! grep -q "Failed to read config" "$dir/build.log" ||
+    die "$target: the Mull plugin could not read $config; see $dir/build.log"
   program="$(find "$dir/build" -type f -name "$test_program" -perm -u+x | head -n 1)"
   [ -n "$program" ] || die "$target: the build produced no $test_program"
 

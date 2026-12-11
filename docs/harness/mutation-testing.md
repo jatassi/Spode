@@ -74,8 +74,8 @@ RefPack, 34 survivors:
   size check. Many of these only change which matches the compressor finds. The tests check that
   streams decompress back and are small enough, not their exact bytes.
 - 5 are in `encodable`, the boundaries of the shortest match each command form may carry.
-- 8 are in the decompressor: bounds checks on a truncated or oversized stream, and two initial
-  values.
+- 8 are in the decompressor: bounds checks on a truncated or oversized stream, one boundary
+  between command forms, and two initial values.
 
 Whether to pin the compressor's exact output, and so kill most of its 21, is open: the round-trip
 work accepted that Spode's compressor does not reproduce the game's bytes.
