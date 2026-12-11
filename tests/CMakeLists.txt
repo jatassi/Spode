@@ -28,6 +28,9 @@ add_test(NAME spui_dump COMMAND spode_spui_dump_test)
 add_executable(spode_d3d9_bytecode_test shaders/d3d9_bytecode_test.cpp)
 target_link_libraries(spode_d3d9_bytecode_test PRIVATE spode_core spode_warnings)
 add_test(NAME d3d9_bytecode COMMAND spode_d3d9_bytecode_test)
+add_executable(spode_raster_pixels_test formats/raster_pixels_test.cpp)
+target_link_libraries(spode_raster_pixels_test PRIVATE spode_core spode_warnings)
+add_test(NAME raster_pixels COMMAND spode_raster_pixels_test)
 
 # Proves the pull request guard rejects EA files. It runs the guard from this
 # checkout against throwaway repositories; it does not replace the guard workflow.
