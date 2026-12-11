@@ -40,8 +40,9 @@ set_tests_properties(dbpf_roundtrip_good PROPERTIES FIXTURES_REQUIRED sample_pac
 add_test(NAME dbpf_roundtrip_good_exit_code COMMAND spode-dbpf-roundtrip ${sample_packages}/good/a.package)
 set_tests_properties(dbpf_roundtrip_good_exit_code PROPERTIES FIXTURES_REQUIRED sample_packages)
 set(report_trailing "wrote 176 bytes, the file has 177\n")
-set(report_corrupt "2 entries; 1 resources fail to decode\n\npackages: 1, byte-identical after rewrite: 1\n")
-set(report_garbage "0 entries; dbpf: the file is too short for a header\n")
+# A "." stands for each semicolon in these reports: a semicolon would split the expression into a list.
+set(report_corrupt "2 entries. 1 resources fail to decode\n\npackages: 1, byte-identical after rewrite: 1\n")
+set(report_garbage "0 entries. dbpf: the file is too short for a header\n")
 foreach(case trailing corrupt garbage)
   add_test(NAME dbpf_roundtrip_${case} COMMAND spode-dbpf-roundtrip ${sample_packages}/${case})
   set_tests_properties(dbpf_roundtrip_${case} PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
