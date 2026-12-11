@@ -16,6 +16,7 @@ add_library(spode_core STATIC
 target_sources(spode_core PRIVATE spode/formats/rw4.cpp spode/formats/rw4_objects.cpp)
 target_sources(spode_core PRIVATE spode/formats/spore_model.cpp)
 target_sources(spode_core PRIVATE spode/formats/adventure_model.cpp)
+target_sources(spode_core PRIVATE spode/shaders/d3d9_bytecode.cpp)
 target_include_directories(spode_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(spode_core PRIVATE SPODE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(spode_core PRIVATE spode_warnings ZLIB::ZLIB)
