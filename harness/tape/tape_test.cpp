@@ -206,6 +206,7 @@ static void test_rejects_damage() {
 
 static void test_rejects_noncanonical() {
     expect_rejects(0, {0x73}, "bad magic");
+    expect_rejects(7, {0x65}, "bad magic");
     expect_rejects(8, {0x01}, "unsupported version");
     expect_rejects(11, {0x01}, "unsupported version");
     expect_rejects(12, {0x01}, "reserved flags are set");
