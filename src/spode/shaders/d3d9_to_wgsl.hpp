@@ -34,8 +34,9 @@ namespace spode::shaders {
 //   Direct3D leaves it undefined. The exception is a texture coordinate of a
 //   vertex shader before model 3, which starts as (0, 0, 0, 1) as in Direct3D.
 // - mova rounds a value half way between two integers to the even one, and
-//   c[a0.x + n] past either end of the constants reads the nearest end.
-//   Direct3D says "round to nearest" and leaves the second undefined.
+//   c[a0.x + n] past either end of the constants reads some constant, which
+//   one being up to the WebGPU implementation. Direct3D says "round to
+//   nearest" and leaves the second undefined.
 // - Every vertex input is a vec4f. WebGPU does not hand an integer vertex
 //   format (Direct3D's UBYTE4, SHORT2, SHORT4) to a float input, so the
 //   caller has to convert such data.

@@ -183,6 +183,41 @@ add_test(NAME gpu_triangle COMMAND spode_triangle_test ${CMAKE_CURRENT_SOURCE_DI
 add_executable(spode_wgsl_render_test shaders/wgsl_render_test.cpp)
 target_link_libraries(spode_wgsl_render_test PRIVATE spode_gpu spode_core spode_warnings)
 add_test(NAME wgsl_render COMMAND spode_wgsl_render_test)
+add_executable(spode_pipeline_errors_test gpu/pipeline_errors_test.cpp)
+target_link_libraries(spode_pipeline_errors_test PRIVATE spode_gpu spode_warnings)
+add_test(NAME gpu_pipeline_errors COMMAND spode_pipeline_errors_test)
+
+# spode-shader-translate, on hand-assembled shaders that a helper writes into the build tree and on
+# the sample shader package, whose made-up bytecode is not a shader. Dawn may print warnings first.
+add_executable(spode_make_sample_shaders shaders/make_sample_shaders.cpp)
+target_link_libraries(spode_make_sample_shaders PRIVATE spode_core spode_warnings)
+set(sample_shaders ${CMAKE_CURRENT_BINARY_DIR}/sample-shaders)
+add_test(NAME shader_translate_samples COMMAND spode_make_sample_shaders ${sample_shaders})
+set_tests_properties(shader_translate_samples PROPERTIES FIXTURES_SETUP sample_shaders)
+set(translated ${CMAKE_CURRENT_BINARY_DIR}/sample-shaders-wgsl)
+add_test(NAME shader_translate_clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${translated})
+set_tests_properties(shader_translate_clean PROPERTIES FIXTURES_SETUP sample_shaders)
+add_test(NAME shader_translate_good COMMAND spode-shader-translate --compile --write ${translated} ${sample_shaders}/good)
+set_tests_properties(shader_translate_good PROPERTIES FIXTURES_REQUIRED sample_shaders FIXTURES_SETUP translated_shaders
+  PASS_REGULAR_EXPRESSION
+  "shaders: 3, distinct: 2\nps_3_0: 1\nvs_3_0: 1\ntranslated to WGSL: 2\ncompiled by Dawn: 2\nwritten: 2 files\nRESULT: pass\n$")
+# A second run finds the files of the first and overwrites nothing.
+add_test(NAME shader_translate_no_overwrite COMMAND spode-shader-translate --write ${translated} ${sample_shaders}/good/a.vso)
+set_tests_properties(shader_translate_no_overwrite PROPERTIES FIXTURES_REQUIRED translated_shaders PASS_REGULAR_EXPRESSION
+  "^shaders: 1, distinct: 1\nvs_3_0: 1\ntranslated to WGSL: 1\nwritten: 0 files\nfailed, 1 shaders: the output folder already holds [0-9a-f]+\\.vs\\.wgsl\nRESULT: fail\n$")
+add_test(NAME shader_translate_bad COMMAND spode-shader-translate ${sample_shaders}/bad)
+set_tests_properties(shader_translate_bad PROPERTIES FIXTURES_REQUIRED sample_shaders PASS_REGULAR_EXPRESSION
+  "^shaders: 3, distinct: 3\nps_3_0: 1\nvs_3_0: 1\ntranslated to WGSL: 1\nfailed, 1 shaders: d3d9 shader: the first token is not a shader version\nfailed, 1 shaders: d3d9 to wgsl: dsx or dsy is not supported\nRESULT: fail\n$")
+add_test(NAME shader_translate_package COMMAND spode-shader-translate ${sample_packages}/smt-good)
+set_tests_properties(shader_translate_package PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+  "^shaders: 4, distinct: 3\ntranslated to WGSL: 0\nfailed, 1 shaders: d3d9 shader: .*RESULT: fail\n$")
+foreach(case bad package)
+  add_test(NAME shader_translate_${case}_exit_code COMMAND spode-shader-translate
+           $<IF:$<STREQUAL:${case},bad>,${sample_shaders}/bad,${sample_packages}/smt-good>)
+  set_tests_properties(shader_translate_${case}_exit_code PROPERTIES FIXTURES_REQUIRED "sample_shaders;sample_packages" WILL_FAIL TRUE)
+endforeach()
+add_test(NAME shader_translate_usage COMMAND spode-shader-translate --compile)
+set_tests_properties(shader_translate_usage PROPERTIES PASS_REGULAR_EXPRESSION "^usage: spode-shader-translate ")
 
 # Draws a made-up box with the part renderer, the same way.
 add_executable(spode_part_renderer_test gpu/part_renderer_test.cpp)

@@ -130,4 +130,54 @@ std::vector<std::uint8_t> read_rgba(const Gpu& gpu, const wgpu::Texture& texture
   return rgba;
 }
 
+std::string pipeline_errors(const Gpu& gpu, const std::string& vertex_wgsl, const std::string& fragment_wgsl,
+                            std::span<const std::uint32_t> vertex_locations) {
+  const auto compile = [&](const std::string& wgsl) {
+    wgpu::ShaderSourceWGSL source;
+    source.code = wgpu::StringView(wgsl);
+    wgpu::ShaderModuleDescriptor descriptor;
+    descriptor.nextInChain = &source;
+    return gpu.device.CreateShaderModule(&descriptor);
+  };
+  // Inside an error scope an error comes here and not to the callback that ends the program.
+  gpu.device.PushErrorScope(wgpu::ErrorFilter::Validation);
+
+  std::vector<wgpu::VertexAttribute> attributes(vertex_locations.size());
+  for (std::size_t i = 0; i < attributes.size(); ++i) {
+    attributes[i].format = wgpu::VertexFormat::Float32x4;
+    attributes[i].offset = 16 * i;
+    attributes[i].shaderLocation = vertex_locations[i];
+  }
+  wgpu::VertexBufferLayout buffer;
+  buffer.arrayStride = 16 * attributes.size();
+  buffer.attributeCount = attributes.size();
+  buffer.attributes = attributes.data();
+  wgpu::ColorTargetState target;
+  target.format = wgpu::TextureFormat::RGBA8Unorm;
+  wgpu::FragmentState fragment;
+  fragment.module = compile(fragment_wgsl);
+  fragment.targetCount = 1;
+  fragment.targets = &target;
+  wgpu::RenderPipelineDescriptor descriptor;
+  descriptor.vertex.module = compile(vertex_wgsl);
+  if (!attributes.empty()) {
+    descriptor.vertex.bufferCount = 1;
+    descriptor.vertex.buffers = &buffer;
+  }
+  descriptor.fragment = &fragment;
+  const wgpu::RenderPipeline pipeline = gpu.device.CreateRenderPipeline(&descriptor);
+
+  std::string error;
+  wait(gpu.instance, gpu.device.PopErrorScope(wgpu::CallbackMode::WaitAnyOnly,
+                                              [&](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView message) {
+                                                if (status != wgpu::PopErrorScopeStatus::Success) {
+                                                  error = "the error scope was lost";
+                                                } else if (type != wgpu::ErrorType::NoError) {
+                                                  error = to_string(message);
+                                                  if (error.empty()) error = "an error with no message";
+                                                }
+                                              }));
+  return error;
+}
+
 }  // namespace spode::gpu
