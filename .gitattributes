@@ -1,0 +1,2 @@
+# Mark generated files so the PR size check skips them, e.g.
+# path/to/generated/** linguist-generated=true

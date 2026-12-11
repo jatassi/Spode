@@ -1,0 +1,2 @@
+# SHA-256 hashes of files in the original game install, one per line.
+# The guard blocks any committed file whose hash matches. Generated on the PC; see AGENTS.md.
