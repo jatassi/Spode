@@ -71,7 +71,8 @@ The tape decides what the game does, down to the number of calls in 99.6% of fra
 not yet decide the values: time inside a tick, and the order in which loading work finishes,
 come from thread timing. A frame-exact replay needs the clock the main thread reads to not
 depend on other threads' reads, and needs loading to finish at the same point in every run.
-That is filed as [T20](https://github.com/jatassi/Spode/issues/60).
+That is filed as [T20](https://github.com/jatassi/Spode/issues/60). T20 has since done
+both: see [frame-exact-replay.md](frame-exact-replay.md).
 
 Until then, the hashes can be used at three strengths. The number of calls and draws per frame
 and the data hash repeat well enough to tell a replay that went wrong from one that did not.
