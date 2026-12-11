@@ -13,7 +13,8 @@ toolchain never go in this repository. The setup script lives in the private rep
 
 Microsoft's free "Visual C++ Compiler for Python 2.7" package carries the same compiler
 build. Microsoft retired the download, so the script fetches the Wayback Machine capture of
-the original download.microsoft.com URL.
+the original download.microsoft.com URL, or an archive.org copy of the same file if the
+Wayback Machine is unreachable.
 
 | | |
 | --- | --- |
@@ -41,22 +42,34 @@ needed.
 
 ## Verified
 
-Wine 11.0 on Ubuntu 24.04 under WSL2, 2026-12-11:
+Wine 11.0 on Ubuntu 24.04, 2026-12-11, in two places: under WSL2 on the PC, and in a cloud
+session where the script installed Wine and the toolchain from scratch. The banners below
+are from the cloud session:
 
 ```
 $ /opt/vc9/cl
 Microsoft (R) 32-bit C/C++ Optimizing Compiler Version 15.00.30729.01 for 80x86
+$ /opt/vc9/link
+Microsoft (R) Incremental Linker Version 9.00.30729.01
+$ /opt/vc9/lib
+Microsoft (R) Library Manager Version 9.00.30729.01
+$ /opt/vc9/ml /?
+Microsoft (R) Macro Assembler Version 9.00.30729.01
 ```
 
-A C++ sample using `<vector>` and `printf` compiles with `/O2 /EHsc /MT`, links (linker
-version 9.00, x86) and runs under Wine, printing `_MSC_FULL_VER=150030729 _MSC_BUILD=1`.
+Also in the cloud session: a C++ sample using `<vector>` and `printf` compiles with
+`/O2 /EHsc /MT`, links and runs under Wine, printing
+`_MSC_FULL_VER=150030729 _MSC_BUILD=1`. `lib` builds a static library from the sample's
+object file, and `ml` assembles a small MASM source to an object file.
 
-`lib` (Library Manager 9.00.30729.01) builds a static library from the sample's object
-file, and `ml` assembles a small MASM source to an object file.
+### Network
 
-Not yet run in a cloud session, which issue #23 requires before it closes. The script has
-no WSL-specific steps, but a cloud environment's network policy must allow
-`web.archive.org` and `dl.winehq.org`.
+The script needs `dl.winehq.org` (Wine packages) and a source for the MSI. In the cloud
+session `dl.winehq.org` worked, but every connection to `web.archive.org` was reset during
+the TLS handshake, so the Wayback Machine capture could not be fetched. The script now
+falls back to the archive.org item `vcfor-python-27`
+(`https://archive.org/download/vcfor-python-27/VCForPython27.msi`), which serves a file
+with the same size and the pinned SHA-256. The hash check is the same for both sources.
 
 ## Not installed
 
