@@ -23,6 +23,11 @@ else()
   message(WARNING "Python 3 or git not found: the guard test is not registered")
 endif()
 
+add_executable(spode_compare_buffer_test formats/compare_buffer_test.cpp)
+target_include_directories(spode_compare_buffer_test PRIVATE ${PROJECT_SOURCE_DIR}/apps/dbpf-roundtrip)
+target_link_libraries(spode_compare_buffer_test PRIVATE spode_warnings)
+add_test(NAME compare_buffer COMMAND spode_compare_buffer_test)
+
 # The round-trip tool, run on packages that a helper writes into the build tree.
 add_executable(spode_make_sample_packages formats/make_sample_packages.cpp)
 target_link_libraries(spode_make_sample_packages PRIVATE spode_core spode_warnings)
