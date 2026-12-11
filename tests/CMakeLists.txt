@@ -22,6 +22,9 @@ add_test(NAME spui COMMAND spode_spui_test)
 add_executable(spode_spui_dump_test formats/spui_dump_test.cpp)
 target_link_libraries(spode_spui_dump_test PRIVATE spode_core spode_warnings)
 add_test(NAME spui_dump COMMAND spode_spui_dump_test)
+add_executable(spode_raster_pixels_test formats/raster_pixels_test.cpp)
+target_link_libraries(spode_raster_pixels_test PRIVATE spode_core spode_warnings)
+add_test(NAME raster_pixels COMMAND spode_raster_pixels_test)
 
 # Proves the pull request guard rejects EA files. It runs the guard from this
 # checkout against throwaway repositories; it does not replace the guard workflow.
