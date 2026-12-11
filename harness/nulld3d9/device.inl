@@ -189,12 +189,12 @@ struct Device : Obj<IDirect3DDevice9, &IID_IDirect3DDevice9> {
     STDMETHOD(CreateVertexShader)(const DWORD* code, IDirect3DVertexShader9** out) override { *out = new VertexShader(this, code); return D3D_OK; }
     STDMETHOD(SetVertexShader)(IDirect3DVertexShader9* s) override { vs = s; return D3D_OK; }
     STDMETHOD(GetVertexShader)(IDirect3DVertexShader9** out) override { Ref(*out = vs); return D3D_OK; }
-    STDMETHOD(SetVertexShaderConstantF)(UINT r, const float* d, UINT n) override { if (r + n <= 256) memcpy(vsF[r], d, n * 16); return D3D_OK; }
-    STDMETHOD(GetVertexShaderConstantF)(UINT r, float* d, UINT n) override { if (r + n > 256) return D3DERR_INVALIDCALL; memcpy(d, vsF[r], n * 16); return D3D_OK; }
-    STDMETHOD(SetVertexShaderConstantI)(UINT r, const int* d, UINT n) override { if (r + n <= 16) memcpy(vsI[r], d, n * 16); return D3D_OK; }
-    STDMETHOD(GetVertexShaderConstantI)(UINT r, int* d, UINT n) override { if (r + n > 16) return D3DERR_INVALIDCALL; memcpy(d, vsI[r], n * 16); return D3D_OK; }
-    STDMETHOD(SetVertexShaderConstantB)(UINT r, const BOOL* d, UINT n) override { if (r + n <= 16) memcpy(vsB + r, d, n * 4); return D3D_OK; }
-    STDMETHOD(GetVertexShaderConstantB)(UINT r, BOOL* d, UINT n) override { if (r + n > 16) return D3DERR_INVALIDCALL; memcpy(d, vsB + r, n * 4); return D3D_OK; }
+    STDMETHOD(SetVertexShaderConstantF)(UINT r, const float* d, UINT n) override { if (r <= 256 && n <= 256 - r) memcpy(vsF[r], d, n * 16); return D3D_OK; }
+    STDMETHOD(GetVertexShaderConstantF)(UINT r, float* d, UINT n) override { if (r > 256 || n > 256 - r) return D3DERR_INVALIDCALL; memcpy(d, vsF[r], n * 16); return D3D_OK; }
+    STDMETHOD(SetVertexShaderConstantI)(UINT r, const int* d, UINT n) override { if (r <= 16 && n <= 16 - r) memcpy(vsI[r], d, n * 16); return D3D_OK; }
+    STDMETHOD(GetVertexShaderConstantI)(UINT r, int* d, UINT n) override { if (r > 16 || n > 16 - r) return D3DERR_INVALIDCALL; memcpy(d, vsI[r], n * 16); return D3D_OK; }
+    STDMETHOD(SetVertexShaderConstantB)(UINT r, const BOOL* d, UINT n) override { if (r <= 16 && n <= 16 - r) memcpy(vsB + r, d, n * 4); return D3D_OK; }
+    STDMETHOD(GetVertexShaderConstantB)(UINT r, BOOL* d, UINT n) override { if (r > 16 || n > 16 - r) return D3DERR_INVALIDCALL; memcpy(d, vsB + r, n * 4); return D3D_OK; }
     STDMETHOD(SetStreamSource)(UINT i, IDirect3DVertexBuffer9* vb, UINT offset, UINT stride) override {
         if (i >= 16) return D3DERR_INVALIDCALL;
         stream[i].vb = vb; stream[i].offset = offset; stream[i].stride = stride; return D3D_OK;
@@ -210,12 +210,12 @@ struct Device : Obj<IDirect3DDevice9, &IID_IDirect3DDevice9> {
     STDMETHOD(CreatePixelShader)(const DWORD* code, IDirect3DPixelShader9** out) override { *out = new PixelShader(this, code); return D3D_OK; }
     STDMETHOD(SetPixelShader)(IDirect3DPixelShader9* s) override { ps = s; return D3D_OK; }
     STDMETHOD(GetPixelShader)(IDirect3DPixelShader9** out) override { Ref(*out = ps); return D3D_OK; }
-    STDMETHOD(SetPixelShaderConstantF)(UINT r, const float* d, UINT n) override { if (r + n <= 224) memcpy(psF[r], d, n * 16); return D3D_OK; }
-    STDMETHOD(GetPixelShaderConstantF)(UINT r, float* d, UINT n) override { if (r + n > 224) return D3DERR_INVALIDCALL; memcpy(d, psF[r], n * 16); return D3D_OK; }
-    STDMETHOD(SetPixelShaderConstantI)(UINT r, const int* d, UINT n) override { if (r + n <= 16) memcpy(psI[r], d, n * 16); return D3D_OK; }
-    STDMETHOD(GetPixelShaderConstantI)(UINT r, int* d, UINT n) override { if (r + n > 16) return D3DERR_INVALIDCALL; memcpy(d, psI[r], n * 16); return D3D_OK; }
-    STDMETHOD(SetPixelShaderConstantB)(UINT r, const BOOL* d, UINT n) override { if (r + n <= 16) memcpy(psB + r, d, n * 4); return D3D_OK; }
-    STDMETHOD(GetPixelShaderConstantB)(UINT r, BOOL* d, UINT n) override { if (r + n > 16) return D3DERR_INVALIDCALL; memcpy(d, psB + r, n * 4); return D3D_OK; }
+    STDMETHOD(SetPixelShaderConstantF)(UINT r, const float* d, UINT n) override { if (r <= 224 && n <= 224 - r) memcpy(psF[r], d, n * 16); return D3D_OK; }
+    STDMETHOD(GetPixelShaderConstantF)(UINT r, float* d, UINT n) override { if (r > 224 || n > 224 - r) return D3DERR_INVALIDCALL; memcpy(d, psF[r], n * 16); return D3D_OK; }
+    STDMETHOD(SetPixelShaderConstantI)(UINT r, const int* d, UINT n) override { if (r <= 16 && n <= 16 - r) memcpy(psI[r], d, n * 16); return D3D_OK; }
+    STDMETHOD(GetPixelShaderConstantI)(UINT r, int* d, UINT n) override { if (r > 16 || n > 16 - r) return D3DERR_INVALIDCALL; memcpy(d, psI[r], n * 16); return D3D_OK; }
+    STDMETHOD(SetPixelShaderConstantB)(UINT r, const BOOL* d, UINT n) override { if (r <= 16 && n <= 16 - r) memcpy(psB + r, d, n * 4); return D3D_OK; }
+    STDMETHOD(GetPixelShaderConstantB)(UINT r, BOOL* d, UINT n) override { if (r > 16 || n > 16 - r) return D3DERR_INVALIDCALL; memcpy(d, psB + r, n * 4); return D3D_OK; }
     STDMETHOD(DrawRectPatch)(UINT, const float*, const D3DRECTPATCH_INFO*) override OK
     STDMETHOD(DrawTriPatch)(UINT, const float*, const D3DTRIPATCH_INFO*) override OK
     STDMETHOD(DeletePatch)(UINT) override OK

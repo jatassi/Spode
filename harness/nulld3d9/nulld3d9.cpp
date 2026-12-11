@@ -63,6 +63,13 @@ static UINT BlockBytes(D3DFORMAT f, UINT w, UINT h, UINT* pitch) {
     *pitch = w * bpp;
     return *pitch * h;
 }
+static UINT BlockSize(D3DFORMAT f) {   // bytes in one 4x4 block, or 0 for a format that is not block-compressed
+    switch ((DWORD)f) {
+    case D3DFMT_DXT1: return 8;
+    case D3DFMT_DXT2: case D3DFMT_DXT3: case D3DFMT_DXT4: case D3DFMT_DXT5: return 16;
+    default: return 0;
+    }
+}
 static UINT LevelCount(UINT w, UINT h, UINT d, UINT asked) {
     UINT full = 1;
     for (UINT m = w > h ? (w > d ? w : d) : (h > d ? h : d); m > 1; m >>= 1) ++full;
@@ -93,10 +100,11 @@ struct Surface : Obj<IDirect3DSurface9, &IID_IDirect3DSurface9> {
     STDMETHOD(LockRect)(D3DLOCKED_RECT* lr, const RECT* r, DWORD) override {
         if (bits.empty()) bits.resize(BlockBytes(desc.Format, desc.Width, desc.Height, &pitch) + 16);
         lr->Pitch = (INT)pitch;
-        // Block-compressed and unknown layouts are returned from the top; plain formats honor the rectangle.
-        UINT bpp = desc.Width ? pitch / desc.Width : 0;
-        bool plain = bpp * desc.Width == pitch && bpp > 0;
-        lr->pBits = bits.data() + (r && plain ? r->top * pitch + r->left * bpp : 0);
+        // The rectangle is honored in whole blocks for block-compressed formats and in pixels otherwise.
+        UINT block = BlockSize(desc.Format), offset = 0;
+        if (r && block) offset = (r->top / 4) * pitch + (r->left / 4) * block;
+        else if (r && desc.Width) offset = r->top * pitch + r->left * (pitch / desc.Width);
+        lr->pBits = bits.data() + (offset < bits.size() ? offset : 0);
         return D3D_OK;
     }
     STDMETHOD(UnlockRect)() override OK
@@ -105,7 +113,7 @@ struct Surface : Obj<IDirect3DSurface9, &IID_IDirect3DSurface9> {
 };
 
 struct Volume : Obj<IDirect3DVolume9, &IID_IDirect3DVolume9> {
-    Device* dev; IUnknown* parent; D3DVOLUME_DESC desc{}; std::vector<BYTE> bits; UINT pitch = 0;
+    Device* dev; IUnknown* parent; D3DVOLUME_DESC desc{}; std::vector<BYTE> bits; UINT pitch = 0, slice = 0;
     Volume(Device* d, UINT w, UINT h, UINT depth, D3DFORMAT f, DWORD usage, D3DPOOL pool, IUnknown* owner)
         : dev(d), parent(owner) {
         desc.Format = f; desc.Type = D3DRTYPE_VOLUME; desc.Usage = usage; desc.Pool = pool;
@@ -120,8 +128,11 @@ struct Volume : Obj<IDirect3DVolume9, &IID_IDirect3DVolume9> {
     STDMETHOD(GetContainer)(REFIID riid, void** out) override { return parent->QueryInterface(riid, out); }
     STDMETHOD(GetDesc)(D3DVOLUME_DESC* d) override { *d = desc; return D3D_OK; }
     STDMETHOD(LockBox)(D3DLOCKED_BOX* lb, const D3DBOX*, DWORD) override {
-        if (bits.empty()) bits.resize(BlockBytes(desc.Format, desc.Width, desc.Height, &pitch) * desc.Depth + 16);
-        lb->RowPitch = (INT)pitch; lb->SlicePitch = (INT)(pitch * desc.Height); lb->pBits = bits.data();
+        if (bits.empty()) {
+            slice = BlockBytes(desc.Format, desc.Width, desc.Height, &pitch);   // block rows for compressed formats
+            bits.resize(slice * desc.Depth + 16);
+        }
+        lb->RowPitch = (INT)pitch; lb->SlicePitch = (INT)slice; lb->pBits = bits.data();
         return D3D_OK;
     }
     STDMETHOD(UnlockBox)() override OK
@@ -239,10 +250,15 @@ struct VertexDecl : Obj<IDirect3DVertexDeclaration9, &IID_IDirect3DVertexDeclara
     }
 };
 
-// Shader byte code ends at the END token; comment tokens carry their own length.
+// Shader byte code ends at the END token. Comment tokens carry their own length, and from
+// shader model 2 on so does every instruction, which keeps operands from being read as END.
 static std::vector<DWORD> CopyShader(const DWORD* p) {
+    bool sized = ((p[0] >> 8) & 0xFF) >= 2;
     const DWORD* q = p + 1;
-    while (*q != 0x0000FFFF) q += (*q & 0xFFFF) == 0xFFFE ? 1 + ((*q >> 16) & 0x7FFF) : 1;
+    while (*q != 0x0000FFFF) {
+        if ((*q & 0xFFFF) == 0xFFFE) q += 1 + ((*q >> 16) & 0x7FFF);
+        else q += 1 + (sized ? (*q >> 24) & 0xF : 0);
+    }
     return std::vector<DWORD>(p, q + 1);
 }
 template <class I, const IID* Own>

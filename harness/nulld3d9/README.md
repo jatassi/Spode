@@ -20,6 +20,11 @@ What it does not do:
   differ from a real run.
 - Occlusion queries always report one visible pixel.
 - State blocks capture and apply nothing.
+- The device holds no reference on the objects bound to it, where Direct3D 9 does. A texture,
+  buffer, shader or surface that the caller releases while it is still bound reads back as not
+  bound.
+- `MultiplyTransform` is ignored. States and transforms that were never set read back as zero,
+  not as the Direct3D defaults.
 
 ## Build
 
@@ -38,5 +43,5 @@ WINEDLLOVERRIDES="d3d9=n" wine SporeApp.exe -w -r:1280x720
 ```
 
 Without the override Wine keeps using its own Direct3D, so the file can stay in place.
-`tools/oracle/wine/boot-headless.sh` does this and also removes the display.
-Measurements are in [docs/oracle/headless-framecap.md](../../docs/oracle/headless-framecap.md).
+The scripts that use it and the measurements arrive in the next T8 pull request, as
+`tools/oracle/wine/boot-headless.sh` and `docs/oracle/headless-framecap.md`.

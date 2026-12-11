@@ -4,6 +4,7 @@
 set -e
 OUT="${1:?usage: build.sh <output folder>}"
 mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)   # absolute, because the build runs from the source folder
 cd "$(dirname "$0")"
 i686-w64-mingw32-g++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -shared -static \
   -o "$OUT/d3d9.dll" nulld3d9.cpp -ldxguid -Wl,--kill-at
