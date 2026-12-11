@@ -318,11 +318,12 @@ Start* note_thread(void* routine, void* argument, DWORD flags, const char* how) 
 HANDLE WINAPI my_CreateThread(SECURITY_ATTRIBUTES* sa, SIZE_T stack, LPTHREAD_START_ROUTINE routine, void* argument,
                               DWORD flags, DWORD* id) {
     Start* start = note_thread(reinterpret_cast<void*>(routine), argument, flags, "CreateThread");
+    void* thread = start->thread;   // the new thread frees `start` as soon as it runs
     DWORD made = 0;
     HANDLE handle = CreateThread(sa, stack, run_win32, start, flags, &made);
-    sched::created(start->thread, handle ? made : 0);
+    sched::created(thread, handle ? made : 0);
     if (!handle) delete start;
-    if (id) *id = made;
+    if (id && handle) *id = made;
     return handle;
 }
 using BeginThreadEx = std::uintptr_t (__cdecl*)(void*, unsigned, unsigned (__stdcall*)(void*), void*, unsigned, unsigned*);
@@ -330,11 +331,12 @@ BeginThreadEx real_beginthreadex = nullptr;
 std::uintptr_t __cdecl my_beginthreadex(void* sa, unsigned stack, unsigned (__stdcall* routine)(void*), void* argument,
                                         unsigned flags, unsigned* id) {
     Start* start = note_thread(reinterpret_cast<void*>(routine), argument, flags, "_beginthreadex");
+    void* thread = start->thread;
     unsigned made = 0;
     std::uintptr_t handle = real_beginthreadex(sa, stack, run_crt, start, flags, &made);
-    sched::created(start->thread, handle ? made : 0);
+    sched::created(thread, handle ? made : 0);
     if (!handle) delete start;
-    if (id) *id = made;
+    if (id && handle) *id = made;
     return handle;
 }
 

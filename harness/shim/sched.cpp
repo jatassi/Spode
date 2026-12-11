@@ -77,8 +77,6 @@ bool idle(const Thread* t) {
 // the thread that takes it.
 bool poll(Thread* me) {
     Wait& w = me->wait;
-    for (HANDLE dying : g_dying) WaitForSingleObject(dying, INFINITE), CloseHandle(dying);
-    g_dying.clear();
     bool late = w.timed && clock() >= w.deadline;
     switch (w.kind) {
     case Kind::None: return true;
@@ -126,6 +124,9 @@ DWORD park(Thread* me, bool holding = true) {
     me->seen = ~0ull;
     if (!holding) WaitForSingleObject(me->wake, INFINITE);
     for (;;) {
+        // A thread that handed the token on as it ended is gone before anyone else goes on.
+        for (HANDLE dying : g_dying) WaitForSingleObject(dying, INFINITE), CloseHandle(dying);
+        g_dying.clear();
         bool round = me->seen == g_progress;   // the token went all the way round and nothing ran
         if (me->wait.kind == Kind::Yield ? round : poll(me)) break;
         if (round && g_yielder && g_yielder != me) {
