@@ -72,6 +72,8 @@ void test_decompress_rejects_malformed_streams() {
   // More data than declared, and less.
   CHECK_THROWS(refpack_decompress(Bytes{0x10, 0xFB, 0, 0, 2, 0xFF, 'a', 'b', 'c'}), FormatError);
   CHECK_THROWS(refpack_decompress(Bytes{0x10, 0xFB, 0, 0, 4, 0xFF, 'a', 'b', 'c'}), FormatError);
+  // A stop command before the data is complete, with more commands after it.
+  CHECK_THROWS(refpack_decompress(Bytes{0x10, 0xFB, 0, 0, 2, 0xFD, 'a', 0xFD, 'b'}), FormatError);
   // A declared size no stream this short could produce.
   CHECK_THROWS(refpack_decompress(Bytes{0x90, 0xFB, 0xFF, 0xFF, 0xFF, 0xFF, 0xFC}), FormatError);
 }

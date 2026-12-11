@@ -148,6 +148,20 @@ void test_layout_variants() {
   at += 12 + 24;
   CHECK(u32(file, at) == 0xE1 && u32(file, at + 4) == 0x66 && u32(file, at + 8) == 101);
   CHECK(u32(file, at + 12) == (0x80000000u | both.packed.size()) && u32(file, at + 16) == 300);
+
+  // Sharing group and extra: the shared group comes before the shared extra.
+  Sample tail;
+  tail.package.index_flags = kDbpfSharedGroup | kDbpfSharedExtra;
+  tail.package.shared_group = 0x88;
+  tail.package.shared_extra = 0x77;
+  for (DbpfEntry& e : tail.package.entries) {
+    e.key.group = 0x88;
+    e.extra = 0x77;
+  }
+  file = write(tail.package, tail.stored);
+  at = 96 + data;
+  CHECK(u32(file, at) == 6 && u32(file, at + 4) == 0x88 && u32(file, at + 8) == 0x77);
+  CHECK(u32(file, at + 12) == 0x11 && u32(file, at + 16) == 0x33 && u32(file, at + 20) == 96);
 }
 
 void test_read() {
