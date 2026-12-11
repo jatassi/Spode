@@ -1,5 +1,7 @@
 # T4: Ghidra export of the work graph
 
+Library code is marked in the same database afterward; see [library-tags.md](library-tags.md).
+
 **Result: one command rebuilds a Ghidra project from the game executable and exports 94,051
 functions, their call graph and every table of function pointers into a private SQLite file.**
 Of those, 89,688 are ordinary functions and 4,363 are pieces the compiler emits for C++ exception
