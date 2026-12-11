@@ -1,4 +1,5 @@
 add_library(spode_core STATIC
+  spode/formats/creation_data.cpp
   spode/formats/creation_png.cpp
   spode/formats/dbpf.cpp
   spode/formats/png.cpp

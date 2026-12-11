@@ -7,7 +7,10 @@
 #include <string>
 #include <vector>
 
+#include "spode/formats/creation_data.hpp"
+#include "spode/formats/creation_png.hpp"
 #include "spode/formats/dbpf.hpp"
+#include "spode/formats/png.hpp"
 #include "spode/formats/prop.hpp"
 #include "spode/formats/refpack.hpp"
 
@@ -98,5 +101,48 @@ int main(int argc, char** argv) {
   Bytes cut = props;
   cut.pop_back();
   save("props-bad/a.package", build_props(cut));
+
+  // Packages for spode-creation-roundtrip. The good one holds a creation with its data hidden in the
+  // pixels, one with its data in a chunk, a PNG with no creation, a PNG of another size, and a resource
+  // that is not a PNG. The bad one's first creation has a header the reader does not accept.
+  Creation creation;
+  creation.rgba.assign(kCreationSide * kCreationSide * 4, 0x80);
+  CreationData data;
+  data.header.version = 5;
+  data.header.key.type = 0x1234;
+  data.header.name = "Sample";
+  data.model = {'<', 'm', '/', '>'};
+  creation.data = write_creation_data(data);
+  const Bytes in_pixels = write_png(write_creation(creation));
+  creation.data[5 + 3] = '4';  // version 4
+  const Bytes bad_header = write_png(write_creation(creation));
+  creation.storage = CreationStorage::Chunk;
+  data.header.version = 6;
+  data.header.parent_id = 7;
+  creation.data = write_creation_data(data);
+  const Bytes in_chunk = write_png(write_creation(creation));
+  PngImage plain;
+  plain.width = plain.height = kCreationSide;
+  plain.rgba.assign(creation.rgba.size(), 0x80);
+  PngImage small;
+  small.width = small.height = 2;
+  small.rgba.assign(16, 0x80);
+  const auto build_pngs = [&](const Bytes& first) {
+    const std::vector<Bytes> stored = {first, in_chunk, write_png(plain), write_png(small), hello, hello};
+    DbpfPackage package;
+    for (std::size_t i = 0; i < stored.size(); ++i) {
+      DbpfEntry entry;
+      // The last resource has the PNG type but is not a PNG.
+      entry.key = {i == 4 ? 9u : 0x2F7D0004u, 0, static_cast<std::uint32_t>(0xC0 + i)};
+      entry.stored_size = entry.memory_size = static_cast<std::uint32_t>(stored[i].size());
+      package.entries.push_back(entry);
+    }
+    std::ostringstream packed_out;
+    write_dbpf(packed_out, package, [&](std::size_t i) { return stored[i]; });
+    return packed_out.str();
+  };
+  save("creations-good/a.package", build_pngs(in_pixels));
+  save("creations-good/loose.PNG", std::string(in_pixels.begin(), in_pixels.end()));
+  save("creations-bad/a.package", build_pngs(bad_header));
   return 0;
 }

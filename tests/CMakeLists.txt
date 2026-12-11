@@ -2,7 +2,7 @@ add_executable(spode_version_test version_test.cpp)
 target_link_libraries(spode_version_test PRIVATE spode_core spode_warnings)
 add_test(NAME version COMMAND spode_version_test "${PROJECT_VERSION}")
 
-foreach(name creation_png dbpf name_hash png prop refpack)
+foreach(name creation_data creation_png dbpf name_hash png prop refpack)
   add_executable(spode_${name}_test formats/${name}_test.cpp)
   target_link_libraries(spode_${name}_test PRIVATE spode_core spode_warnings)
   add_test(NAME ${name} COMMAND spode_${name}_test)
@@ -72,3 +72,20 @@ set_tests_properties(prop_roundtrip_no_prop_files_exit_code PROPERTIES FIXTURES_
 add_test(NAME prop_roundtrip_garbage_report COMMAND spode-prop-roundtrip ${sample_packages}/garbage)
 set_tests_properties(prop_roundtrip_garbage_report PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
   "^FAIL  a.package: 0 PROP files. dbpf: the file is too short for a header\n.*RESULT: fail\n$")
+
+# The creation round-trip tool, on packages and a loose PNG from the same helper.
+add_test(NAME creation_roundtrip_good COMMAND spode-creation-roundtrip ${sample_packages}/creations-good)
+set_tests_properties(creation_roundtrip_good PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+  "^ok    a.package: 2 creations\nok    loose.PNG: 1 creations\n\nfiles: 2, PNGs: 6\nnot creations: 1 PNGs of another kind, 2 with no creation data\ncreations: 3, byte-identical after decode and re-encode: 3\ndata hidden in the pixels: 2, in a chunk: 1, cut off .image only.: 0\nheader version 5: 2\nheader version 6: 1\ntype 0x00001234: 3\nRESULT: pass\n$")
+add_test(NAME creation_roundtrip_good_exit_code COMMAND spode-creation-roundtrip ${sample_packages}/creations-good/loose.PNG)
+set_tests_properties(creation_roundtrip_good_exit_code PROPERTIES FIXTURES_REQUIRED sample_packages)
+add_test(NAME creation_roundtrip_bad COMMAND spode-creation-roundtrip ${sample_packages}/creations-bad)
+set_tests_properties(creation_roundtrip_bad PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
+add_test(NAME creation_roundtrip_bad_report COMMAND spode-creation-roundtrip ${sample_packages}/creations-bad)
+set_tests_properties(creation_roundtrip_bad_report PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+  "^FAIL  a.package: 2 creations, 1 failed. first failure: instance 0xc0, creation data: only versions 5 and 6 are supported\n\nfiles: 1, PNGs: 5\n.*\ncreations: 2, byte-identical after decode and re-encode: 1\n.*RESULT: fail\n$")
+add_test(NAME creation_roundtrip_none COMMAND spode-creation-roundtrip ${sample_packages}/good)
+set_tests_properties(creation_roundtrip_none PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+  "creations: 0, byte-identical after decode and re-encode: 0\n.*no creations found\n$")
+add_test(NAME creation_roundtrip_none_exit_code COMMAND spode-creation-roundtrip ${sample_packages}/good)
+set_tests_properties(creation_roundtrip_none_exit_code PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
