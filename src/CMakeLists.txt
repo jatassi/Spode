@@ -5,6 +5,7 @@ add_library(spode_core STATIC
   spode/formats/png.cpp
   spode/formats/prop.cpp
   spode/formats/refpack.cpp
+  spode/formats/spui.cpp
   spode/formats/zlib_stream.cpp
   spode/version.cpp)
 target_include_directories(spode_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
