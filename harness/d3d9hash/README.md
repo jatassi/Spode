@@ -18,14 +18,20 @@ Each frame gets three hashes.
   returns other than a result code are left out, because they can depend on the machine.
 - **The data hash** covers what the game writes into vertex buffers, index buffers, textures,
   cube textures and surfaces, taken when it unlocks them, and the vertices and indices passed
-  directly to the `DrawPrimitiveUP` calls. Each write is hashed with what was locked (object,
-  level, offset, flags, size) and the hashes are added up, so the order of a frame's writes does
+  directly to the `DrawPrimitiveUP` calls. Each write is hashed with what was locked (level,
+  offset, flags, size) and the hashes are added up, so the order of a frame's writes does
   not matter. A lock that is read-only is skipped.
 
-Addresses differ from run to run, so an object is hashed as a number, given out in the order the
-call stream first shows it. Each kind of object counts on its own. A texture therefore keeps its
-number when the game creates it a frame earlier or later, as long as textures are created in the
-same order.
+Addresses differ from run to run, and the game does not always make its objects in the same
+order, so an object is hashed as a number made from how it was made and what was written into
+it: the hash of the call that created it, and once it is written to, the hash of the last write.
+Two textures filled with the same image have the same number in every run. Two objects created
+the same way and never written, such as render targets of one size, share a number. A surface
+inside a texture is numbered from the texture and its own size.
+
+Measurements from replays of one tape are in
+[docs/oracle/frame-hash.md](../../docs/oracle/frame-hash.md).
+`tools/oracle/compare-frames.py` compares two logs.
 
 ## What it does not do
 
@@ -36,12 +42,14 @@ same order.
   state block capture and apply, swap chain calls, `Release`.
 - Volume textures are not in the data hash. Neither are textures in a format the proxy has no
   size for; these still count as a write of 0 bytes.
-- A buffer locked for writing is hashed whole, including bytes the game left alone. If the game
+- A buffer locked for writing is hashed over the whole locked range, including bytes the game left alone. If the game
   left fresh memory unwritten, those bytes could differ between runs; the replays measured so
   far show no sign of that.
-- The shader byte code is walked with a simple rule that can stop early on unusual shaders.
-- A second device, and a second class implementing one of the watched interfaces, are not
-  watched; the log notes the latter.
+- The length of shader byte code is found with a simple walk over its instructions, which
+  could misjudge an unusual shader. Arrays are only read when the call succeeded.
+- Patching is per class. A second device of the same class goes into the same hashes. An object
+  of a second class implementing a watched interface is not watched, and neither is a slot that
+  something else patched in between; the log notes that once.
 - Wine's textures lock through their surfaces. Such a write is hashed once, as the texture's.
 - It was run under Wine only.
 
@@ -56,7 +64,9 @@ harness/d3d9hash/build.sh <game folder>/SporebinEP1
 Under Wine, add `d3d9=n,b` to `WINEDLLOVERRIDES`: the proxy is native, and the Direct3D it loads
 from the system folder is Wine's own. `tools/oracle/wine/tape.sh` does this when `D3D9_HASH=1`.
 The proxy and [nulld3d9](../nulld3d9/README.md) both install as `d3d9.dll`. To hash a run that
-renders nothing, build nulld3d9 into another folder and name it in `SPODE_D3D9_REAL`.
+renders nothing, build nulld3d9 into another folder and name it in `SPODE_D3D9_REAL`. Nothing
+checks which of the two is installed, so a script that expects nulld3d9 in the game folder, as
+the headless ones do, does not get it while the proxy is there.
 
 It works together with the tape shim. The shim wraps `Present` after the proxy does, so the
 shim's tick `n` and the proxy's frame `n` are the same frame.
@@ -84,7 +94,8 @@ count what went into the data hash. Frame 0 holds everything before the first `P
 A line of the per-call log is `frame index name hash values...`, where `index` counts calls and
 writes within the frame. The values are what the call hashed, as hexadecimal 32-bit words: each
 argument in order (an object as its number, a structure as its words joined by commas, nothing
-for an output), then the result code, then any array. Long blocks are cut off. A write's values
-are the object's number, the level, the offset, the lock flags, the bytes in a row and the number
+for an output), then the result code, then any array, then the number of an object the call
+hands back. Long blocks are cut off. A write's values
+are the level, the offset, the lock flags, the bytes in a row and the number
 of rows, then the start of each row. Comparing two per-call logs shows the first call that
 differs and which of its values do.

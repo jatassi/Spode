@@ -102,38 +102,57 @@ void end_frame() {
 }
 
 // ---- object numbers ------------------------------------------------------------------------
-// Addresses change from run to run, so objects are hashed as numbers handed out in the order the
-// call stream first shows them. A resource carries its number as private data. Other objects are
-// looked up by address, and get a new number each time the device hands them back.
+// Addresses change from run to run, and the game does not always make its objects in the same
+// order, so an object is hashed as a number that says how it was made and what was written into
+// it: the hash of the call that first showed it, replaced by the hash of the last write into it.
+// A resource carries its number as private data. Other objects are looked up by address.
 
 const GUID kNumber = {0x5b0de1d5, 0x9d39, 0x4c1f, {0x8a, 0x13, 0x53, 0x70, 0x6f, 0x64, 0x65, 0x21}};
 std::map<void*, std::uint32_t> g_numbers;
 
-// Each kind of object counts on its own, so that a query made every frame does not shift the
-// numbers of textures. The top 12 bits tell the kinds apart; they come from the type's name.
-template <class T> std::uint32_t next_number(bool take) {
-    static std::uint32_t count = 0;
-    std::uint32_t kind = 0;
-    for (const char* c = __PRETTY_FUNCTION__; *c; ++c) kind = kind * 31 + *c;
-    count += take;
-    return kind << 20 | (count + !take);
-}
-
-template <class T> std::uint32_t number_of(T* object, bool handed_back) {
-    if (!object) return 0;
+template <class T> std::uint32_t read_number(T* object) {
     if constexpr (std::is_base_of_v<IDirect3DResource9, T>) {
         std::uint32_t number = 0;
         DWORD size = sizeof number;
         if (SUCCEEDED(object->GetPrivateData(kNumber, &number, &size))) return number;
-        number = next_number<T>(false);
+    }
+    auto found = g_numbers.find(object);
+    return found == g_numbers.end() ? 0 : found->second;
+}
+template <class T> std::uint32_t set_number(T* object, std::uint64_t hash) {
+    std::uint32_t number = static_cast<std::uint32_t>(hash ^ hash >> 32) | 1;   // never 0, which means no object
+    if constexpr (std::is_base_of_v<IDirect3DResource9, T>) {
+        std::uint32_t kept = 0;
+        DWORD size = sizeof kept;
         object->SetPrivateData(kNumber, &number, sizeof number, 0);
-        size = sizeof number;
-        if (SUCCEEDED(object->GetPrivateData(kNumber, &number, &size))) return next_number<T>(true);
+        if (SUCCEEDED(object->GetPrivateData(kNumber, &kept, &size))) return number;
         // This Direct3D keeps no private data (nulld3d9): fall back to the address.
     }
-    std::uint32_t& number = g_numbers[object];
-    if (handed_back || !number) number = next_number<T>(true);
-    return number;
+    return g_numbers[object] = number;
+}
+
+// What an object's first number is made from: the hash of the call so far, or for a surface
+// inside a texture, the texture's number and the surface's size.
+template <class T> std::uint64_t origin(T* object, std::uint64_t call);
+template <class T> std::uint32_t number_of(T* object, std::uint64_t call, bool made) {
+    if (!object) return 0;
+    std::uint32_t number = made ? 0 : read_number(object);   // an address can be used again by a new object
+    return number ? number : set_number(object, made ? call : origin(object, call));
+}
+template <class T> std::uint64_t origin(T* object, std::uint64_t call) {
+    if constexpr (std::is_same_v<T, IDirect3DSurface9>) {
+        IDirect3DBaseTexture9* texture = nullptr;
+        D3DSURFACE_DESC desc{};
+        if (SUCCEEDED(object->GetContainer(IID_IDirect3DBaseTexture9, reinterpret_cast<void**>(&texture))) && texture) {
+            Hash inside;
+            inside.step(number_of(texture, call, false));
+            object->GetDesc(&desc);
+            inside.step(std::uint64_t{desc.Width} << 32 | desc.Height);
+            texture->Release();
+            return inside.h;
+        }
+    }
+    return call;
 }
 
 // ---- vtable patching -----------------------------------------------------------------------
@@ -146,8 +165,9 @@ void install(C* object, R (WINAPI C::*method)(A...), R (WINAPI* thunk)(C*, A...)
     std::memcpy(raw, &method, sizeof raw);
     void** slot = *reinterpret_cast<void***>(object) + (raw[0] - 1) / sizeof(void*);
     if (*slot == reinterpret_cast<void*>(thunk)) return;
-    if (real) {   // a second class implements this interface, or something else patched the slot
-        std::fprintf(g_log, "# an object with another vtable is not watched\n");
+    if (real) {   // a second class implements this interface, or something else patched the slot since
+        static bool noted = false;
+        if (!std::exchange(noted, true)) std::fprintf(g_log, "# a vtable slot that is taken or of another class is left alone\n");
         return;
     }
     real = reinterpret_cast<R (WINAPI*)(C*, A...)>(*slot);
@@ -164,7 +184,7 @@ struct Region {
     const std::uint8_t* at;
     std::uint32_t row_bytes, rows;
     int pitch;
-    std::uint32_t number, offset, flags;
+    std::uint32_t offset, flags;
 };
 std::map<std::pair<void*, unsigned>, Region> g_open;
 thread_local int g_inside = 0;   // above 0 while a texture's own lock or unlock runs, which may go through its surface
@@ -173,8 +193,7 @@ void open(IDirect3DResource9* object, unsigned part, const void* at, std::size_t
           DWORD offset, DWORD flags) {
     if (flags & D3DLOCK_READONLY) return;
     Guard guard;
-    g_open[{object, part}] = {static_cast<const std::uint8_t*>(at), static_cast<std::uint32_t>(row_bytes), rows, pitch,
-                              number_of(object, false), offset, flags};
+    g_open[{object, part}] = {static_cast<const std::uint8_t*>(at), static_cast<std::uint32_t>(row_bytes), rows, pitch, offset, flags};
 }
 void close(IDirect3DResource9* object, unsigned part, const char* name) {
     Guard guard;
@@ -183,9 +202,10 @@ void close(IDirect3DResource9* object, unsigned part, const char* name) {
     const Region& region = found->second;
     begin_detail();
     Hash write;
-    for (std::uint32_t value : {region.number, part, region.offset, region.flags, region.row_bytes, region.rows}) write.mix(value);
+    for (std::uint32_t value : {part, region.offset, region.flags, region.row_bytes, region.rows}) write.mix(value);
     for (unsigned row = 0; row < region.rows; ++row) write.bytes(region.at + row * region.pitch, region.row_bytes);
     fold_write(write, name, std::size_t{region.row_bytes} * region.rows);
+    set_number(object, write.h);   // from now on the object is known by what it holds
     g_open.erase(found);
 }
 
@@ -301,20 +321,25 @@ void watch(void*) {}   // other objects have nothing to lock, or are not hashed 
 
 // ---- device calls --------------------------------------------------------------------------
 
-// Hashes one argument by its type. `ok` says the call succeeded, so objects it hands back exist.
-template <class T> void feed(Hash& call, Hash& shape, bool ok, T value) {
-    if constexpr (std::is_pointer_v<T>) {
-        using P = std::remove_pointer_t<T>;
-        if constexpr (std::is_base_of_v<IUnknown, P>) {   // an object passed in
-            std::uint32_t number = number_of(value, false);
-            call.mix(number), shape.step(number);
-            if (value) watch(value);
-        } else if constexpr (std::is_pointer_v<P> && std::is_base_of_v<IUnknown, std::remove_pointer_t<P>>) {
-            bool got = ok && value && *value;             // an object handed back
-            std::uint32_t number = got ? number_of(*value, true) : 0;
-            call.mix(number), shape.step(number);
-            if (got) watch(*value);
-        } else if constexpr (std::is_const_v<P> && !std::is_void_v<P>) {   // one structure passed in
+// Hashes one argument by its type. Objects the call hands back are hashed in a second pass,
+// `back`, after everything else, so that a new object's number is made from the whole call.
+// `made` says the call makes a new object; otherwise it hands back one that exists.
+template <class T> void feed(Hash& call, Hash& shape, bool back, bool made, T value) {
+    using P = std::remove_pointer_t<T>;
+    if constexpr (std::is_pointer_v<T> && std::is_pointer_v<P> && std::is_base_of_v<IUnknown, std::remove_pointer_t<P>>) {
+        if (!back) return;
+        bool got = value && *value;
+        std::uint32_t number = got ? number_of(*value, call.h, made) : 0;
+        call.mix(number), shape.step(number);
+        if (got) watch(*value);
+    } else if (back) {
+        return;
+    } else if constexpr (std::is_pointer_v<T> && std::is_base_of_v<IUnknown, P>) {   // an object passed in
+        std::uint32_t number = number_of(value, call.h, false);
+        call.mix(number), shape.step(number);
+        if (value) watch(value);
+    } else if constexpr (std::is_pointer_v<T>) {
+        if constexpr (std::is_const_v<P> && !std::is_void_v<P>) {   // one structure passed in
             if (value) call.bytes(value, sizeof(P));
             else call.mix(0);
         }   // anything else is an output, a window or untyped data
@@ -337,6 +362,7 @@ std::size_t shader_tokens(const DWORD* code) {
     std::size_t n = 1;
     while (code[n] != 0x0000ffff) {
         if ((code[n] & 0xffff) == 0xfffe) n += 1 + (code[n] >> 16 & 0x7fff);   // a comment
+        else if (!lengths && (code[n] & 0xffff) == 0x51) n += 6;               // def: a register and four floats
         else n += 1 + (lengths ? code[n] >> 24 & 0xf : 0);
     }
     return n + 1;
@@ -387,9 +413,11 @@ template <class R, class... A, R (WINAPI Dev::*M)(A...)> struct Hook<M> {
         Hash call;
         for (const char* c = name; *c; ++c) call.step(*c);
         Hash shape = call;
-        (feed(call, shape, SUCCEEDED(result), a), ...);
+        (feed(call, shape, false, false, a), ...);
         call.mix(static_cast<std::uint32_t>(result));
-        Extra<M>::run(call, a...);
+        if (SUCCEEDED(result)) Extra<M>::run(call, a...);
+        [[maybe_unused]] bool made = !std::strncmp(name, "Create", 6) || !std::strcmp(name, "EndStateBlock");
+        if (SUCCEEDED(result)) (feed(call, shape, true, made, a), ...);
         fold_call(call, shape, name, !std::strncmp(name, "Draw", 4));
         if (!std::strcmp(name, "Present")) end_frame();
     }
