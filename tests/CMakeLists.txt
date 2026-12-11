@@ -60,7 +60,14 @@ add_test(NAME prop_roundtrip_bad COMMAND spode-prop-roundtrip ${sample_packages}
 set_tests_properties(prop_roundtrip_bad PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
 add_test(NAME prop_roundtrip_bad_report COMMAND spode-prop-roundtrip ${sample_packages}/props-bad)
 set_tests_properties(prop_roundtrip_bad_report PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
-  "^FAIL  a.package: 2 PROP files, 1 failed; first failure: instance 0xa0, prop: the file ends inside a property\n\npackages: 1, PROP files: 2, byte-identical after rewrite: 1\n.*RESULT: fail\n$")
+  # The "." after "failed" stands for a semicolon, which would split the expression into a list.
+  "^FAIL  a.package: 2 PROP files, 1 failed. first failure: instance 0xa0, prop: the file ends inside a property\n\npackages: 1, PROP files: 2, byte-identical after rewrite: 1\n.*RESULT: fail\n$")
 add_test(NAME prop_roundtrip_no_prop_files COMMAND spode-prop-roundtrip ${sample_packages}/good)
 set_tests_properties(prop_roundtrip_no_prop_files PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
   "no PROP files found\n$")
+add_test(NAME prop_roundtrip_no_prop_files_exit_code COMMAND spode-prop-roundtrip ${sample_packages}/good)
+set_tests_properties(prop_roundtrip_no_prop_files_exit_code PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
+# A package that cannot be read is a failure, not an absence of PROP files.
+add_test(NAME prop_roundtrip_garbage_report COMMAND spode-prop-roundtrip ${sample_packages}/garbage)
+set_tests_properties(prop_roundtrip_garbage_report PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
+  "^FAIL  a.package: 0 PROP files. dbpf: the file is too short for a header\n.*RESULT: fail\n$")

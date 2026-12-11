@@ -127,7 +127,7 @@ int main(int argc, char** argv) {
     std::cout << "flags 0x" << std::hex << std::setw(4) << std::setfill('0') << flags << std::dec << ": " << count
               << " properties\n";
   }
-  if (totals.files == 0) {
+  if (totals.files == 0 && all_ok) {
     std::cout << "no PROP files found\n";
     return 2;
   }
