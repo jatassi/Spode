@@ -48,8 +48,9 @@ void test_decompress_known_streams() {
         text("abababa"));
   // Bytes after the stop command are ignored.
   CHECK(refpack_decompress(Bytes{0x10, 0xFB, 0, 0, 1, 0xFD, 'a', 0x99, 0x99}) == text("a"));
-  // A stream may end without a stop command once the data is complete.
+  // A stop command is not required once the data is complete, and bytes after that are ignored.
   CHECK(refpack_decompress(Bytes{0x10, 0xFB, 0, 0, 4, 0xE0, 'a', 'b', 'c', 'd'}) == text("abcd"));
+  CHECK(refpack_decompress(Bytes{0x10, 0xFB, 0, 0, 4, 0xE0, 'a', 'b', 'c', 'd', 0x99}) == text("abcd"));
   // Header variants: 4-byte size, a leading compressed-size field, and the 0x40 flag.
   CHECK(refpack_decompress(Bytes{0x90, 0xFB, 0, 0, 0, 1, 0xFD, 'a'}) == text("a"));
   CHECK(refpack_decompress(Bytes{0x11, 0xFB, 0, 0, 7, 0, 0, 1, 0xFD, 'a'}) == text("a"));
@@ -61,6 +62,7 @@ void test_decompress_rejects_malformed_streams() {
   CHECK_THROWS(refpack_decompress(Bytes{0x10}), FormatError);
   CHECK_THROWS(refpack_decompress(Bytes{0x10, 0xFA, 0, 0, 0, 0xFC}), FormatError);  // wrong magic
   CHECK_THROWS(refpack_decompress(Bytes{0x20, 0xFB, 0, 0, 0, 0xFC}), FormatError);  // wrong flags
+  CHECK_THROWS(refpack_decompress(Bytes{0x30, 0xFB, 0, 0, 0, 0xFC}), FormatError);  // wrong flags
   CHECK_THROWS(refpack_decompress(Bytes{0x10, 0xFB, 0, 0}), FormatError);           // size cut short
   CHECK_THROWS(refpack_decompress(Bytes{0x10, 0xFB, 0, 0, 1}), FormatError);        // no commands
   CHECK_THROWS(refpack_decompress(Bytes{0x10, 0xFB, 0, 0, 3, 0xFF, 'a'}), FormatError);  // literals cut short
