@@ -82,6 +82,12 @@ inline constexpr std::size_t kCreationMaxData = 64 * 1024 * 1024;
 // creation data that is malformed: it does not decompress, a checksum or
 // length is wrong, or something follows it that write_creation() would not
 // reproduce.
+//
+// The compressed bytes are not kept: write_creation() compresses the data
+// again with zlib_deflate(). That gives the original bytes back for files the
+// game wrote, which is every file in its packages. A file made by another
+// tool with other zlib settings reads the same but is written back with
+// different, equally valid, compressed bytes.
 std::optional<Creation> read_creation(const PngImage& image);
 
 // Builds the PNG image for a creation. Throws std::invalid_argument if the

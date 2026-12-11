@@ -180,7 +180,9 @@ void test_read_rejects_malformed_hidden_data() {
   CHECK(!read_creation(wrong_size).has_value());
   PngImage with_chunk = write_creation(pixel_creation());
   with_chunk.trailing.push_back({{'t', 'E', 'X', 't'}, {}, 0});
-  CHECK(!read_creation(with_chunk).has_value());
+  CHECK_THROWS(read_creation(with_chunk), FormatError);  // hidden data and a chunk that would not be written back
+  with_chunk.rgba = noise(kImageBytes, 42);
+  CHECK(!read_creation(with_chunk).has_value());  // no hidden data: just a PNG with a chunk
 }
 
 void test_chunk_storage() {

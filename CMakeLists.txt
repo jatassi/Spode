@@ -35,6 +35,7 @@ add_subdirectory(src)
 add_subdirectory(apps/spode)
 add_subdirectory(apps/dbpf-roundtrip)
 add_subdirectory(apps/prop-roundtrip)
+add_subdirectory(apps/creation-roundtrip)
 
 include(CTest)
 if(BUILD_TESTING)

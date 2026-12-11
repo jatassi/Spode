@@ -24,6 +24,7 @@ Presets: `debug`, `release`, and `ci` (release with warnings as errors).
 | `apps/spode/` | The game executable |
 | `apps/dbpf-roundtrip/` | `spode-dbpf-roundtrip`, which checks that game packages read and write back unchanged |
 | `apps/prop-roundtrip/` | `spode-prop-roundtrip`, which checks that the PROP files in game packages read and write back unchanged |
+| `apps/creation-roundtrip/` | `spode-creation-roundtrip`, which checks that creation PNGs decode and encode back unchanged |
 | `harness/tape/` | Reader and writer for input tapes ([format](docs/tape-format-v0.md)) |
 | `harness/nulld3d9/` | A Direct3D 9 that renders nothing, for oracle runs with rendering off ([readme](harness/nulld3d9/README.md)) |
 | `tests/` | Tests run by `ctest`, including a test that the guard rejects EA files |

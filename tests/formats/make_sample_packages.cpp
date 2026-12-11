@@ -7,7 +7,10 @@
 #include <string>
 #include <vector>
 
+#include "spode/formats/creation_data.hpp"
+#include "spode/formats/creation_png.hpp"
 #include "spode/formats/dbpf.hpp"
+#include "spode/formats/png.hpp"
 #include "spode/formats/prop.hpp"
 #include "spode/formats/refpack.hpp"
 
@@ -98,5 +101,86 @@ int main(int argc, char** argv) {
   Bytes cut = props;
   cut.pop_back();
   save("props-bad/a.package", build_props(cut));
+
+  // Packages for spode-creation-roundtrip. The good one holds a creation with its data hidden in the
+  // pixels, one with its data in a chunk, a PNG with no creation, a PNG of another size, and a resource
+  // that is not a PNG. The bad one's first creation has a header the reader does not accept.
+  Creation creation;
+  creation.rgba.assign(kCreationSide * kCreationSide * 4, 0x80);
+  CreationData data;
+  data.header.version = 5;
+  data.header.key.type = 0x1234;
+  data.header.name = "Sample";
+  data.model = {'<', 'm', '/', '>'};
+  creation.data = write_creation_data(data);
+  const Bytes in_pixels = write_png(write_creation(creation));
+  creation.data[5 + 3] = '4';  // version 4
+  const Bytes bad_header = write_png(write_creation(creation));
+  creation.storage = CreationStorage::Chunk;
+  data.header.version = 6;
+  data.header.parent_id = 7;
+  creation.data = write_creation_data(data);
+  const Bytes in_chunk = write_png(write_creation(creation));
+  PngImage plain;
+  plain.width = plain.height = kCreationSide;
+  plain.rgba.assign(creation.rgba.size(), 0x80);
+  PngImage small;
+  small.width = small.height = 2;
+  small.rgba.assign(16, 0x80);
+  const auto build_pngs = [&](const Bytes& first) {
+    const std::vector<Bytes> stored = {first, in_chunk, write_png(plain), write_png(small), hello, hello};
+    DbpfPackage package;
+    for (std::size_t i = 0; i < stored.size(); ++i) {
+      DbpfEntry entry;
+      // The fifth resource is not of the PNG type. The sixth is, but is not a PNG.
+      entry.key = {i == 4 ? 9u : 0x2F7D0004u, 0, static_cast<std::uint32_t>(0xC0 + i)};
+      entry.stored_size = entry.memory_size = static_cast<std::uint32_t>(stored[i].size());
+      package.entries.push_back(entry);
+    }
+    std::ostringstream packed_out;
+    write_dbpf(packed_out, package, [&](std::size_t i) { return stored[i]; });
+    return packed_out.str();
+  };
+  save("creations-good/a.package", build_pngs(in_pixels));
+  save("creations-good/loose.PNG", std::string(in_pixels.begin(), in_pixels.end()));
+  save("creations-bad/a.package", build_pngs(bad_header));
+  // A creation PNG damaged in its image data: it cannot be read, which the tool must report as a failure.
+  Bytes damaged = in_pixels;
+  damaged[damaged.size() - 20] ^= 1;
+  save("creations-damaged/a.png", std::string(damaged.begin(), damaged.end()));
+  // The same thumbnail with a chunk that the game does not write, as a paint program would save it.
+  Bytes foreign(in_pixels.begin(), in_pixels.begin() + 33);
+  Bytes text_chunk = {0, 0, 0, 0, 't', 'E', 'X', 't'};
+  const std::uint32_t text_checksum = png_checksum({'t', 'E', 'X', 't'}, {});
+  for (int shift = 24; shift >= 0; shift -= 8) text_chunk.push_back(static_cast<std::uint8_t>(text_checksum >> shift));
+  foreign.insert(foreign.end(), text_chunk.begin(), text_chunk.end());
+  foreign.insert(foreign.end(), in_pixels.begin() + 33, in_pixels.end());
+  save("creations-good/foreign.png", std::string(foreign.begin(), foreign.end()));
+  // A creation that decodes but does not come back identical: its chunk holds a valid zlib stream that
+  // stores the data uncompressed, which is not how the writer compresses it.
+  const Bytes& stored_data = creation.data;
+  std::uint32_t adler_a = 1, adler_b = 0;
+  for (const std::uint8_t byte : stored_data) {
+    adler_a = (adler_a + byte) % 65521;
+    adler_b = (adler_b + adler_a) % 65521;
+  }
+  const auto size = static_cast<std::uint16_t>(stored_data.size());
+  Bytes stream = {0x78, 0x01, 0x01, static_cast<std::uint8_t>(size), static_cast<std::uint8_t>(size >> 8),
+                  static_cast<std::uint8_t>(~size), static_cast<std::uint8_t>(~size >> 8)};
+  stream.insert(stream.end(), stored_data.begin(), stored_data.end());
+  for (const std::uint32_t half : {adler_b, adler_a}) {
+    stream.push_back(static_cast<std::uint8_t>(half >> 8));
+    stream.push_back(static_cast<std::uint8_t>(half));
+  }
+  PngImage differs = write_creation(creation);
+  Bytes& chunk = differs.trailing.front().data;
+  const Bytes magic(chunk.begin(), chunk.begin() + 4);
+  chunk.assign(magic.begin(), magic.end());
+  chunk.insert(chunk.end(), 4, 0);
+  chunk.insert(chunk.end(), stream.begin(), stream.end());
+  for (int shift = 0; shift < 32; shift += 8) chunk.push_back(static_cast<std::uint8_t>(stream.size() >> shift));
+  chunk.insert(chunk.end(), magic.begin(), magic.end());
+  const Bytes differs_file = write_png(differs);
+  save("creations-differ/a.png", std::string(differs_file.begin(), differs_file.end()));
   return 0;
 }

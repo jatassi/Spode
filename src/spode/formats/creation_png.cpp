@@ -112,7 +112,8 @@ std::optional<Creation> read_creation(const PngImage& image) {
     return creation;
   }
   const Bytes bits = extract_hidden_bits(image.rgba);
-  if (little32(bits, 0) != kPixelMagic || !image.trailing.empty()) return std::nullopt;
+  if (little32(bits, 0) != kPixelMagic) return std::nullopt;
+  if (!image.trailing.empty()) throw FormatError("creation: there are chunks after the end marker beside hidden data");
   const std::uint32_t size = little32(bits, 4);
   if (size > kHiddenCapacity) {
     creation.storage = CreationStorage::CutOff;
