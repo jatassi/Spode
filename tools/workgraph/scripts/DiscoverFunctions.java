@@ -18,8 +18,8 @@
 //
 // A data reference here means a pointer to the address: an instruction that reads or writes the
 // address is not evidence. A start that a conditional jump, a jump table or a fall-through
-// reaches is a piece of another function and is left alone, unless a call or a pointer also
-// reaches it. Undefined bytes are only tried when something refers to them, or when they are
+// reaches is a piece of another function and is left alone. A call overrides a conditional
+// jump or a jump table; a call or a pointer overrides a fall-through. Undefined bytes are only tried when something refers to them, or when they are
 // 16-byte aligned, follow padding and pass the pseudo-disassembler. The pass repeats until it
 // creates nothing new, because each new function can add references. The totals line gives the
 // functions created over all passes and the skips of the last pass. A dry run counts every
@@ -67,6 +67,7 @@ public class DiscoverFunctions extends GhidraScript {
                 }
                 println("pass " + pass + ": " + counts);
                 int created = 0;
+                totals.keySet().removeIf(k -> k.startsWith("skip") || k.startsWith("failed"));
                 for (Map.Entry<String, Integer> e : counts.entrySet()) {
                     boolean made = !e.getKey().startsWith("skip") && !e.getKey().startsWith("failed");
                     if (made) created += e.getValue();
