@@ -3,6 +3,9 @@
 #include "judge.h"
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -119,6 +122,7 @@ static void test_each_layer_alone() {
         CHECK(r.commands && r.commands->golden == 0x2002 && r.commands->candidate == 0x2003);
         CHECK(!r.state && !r.call);
         CHECK(r.first_divergent_tick() && *r.first_divergent_tick() == 2);
+        CHECK(r.exit_code() == 1);
     }
     {
         // Function records can differ before any hash does.
@@ -250,6 +254,19 @@ static void test_layers_missing_on_one_side_are_skipped() {
     CHECK(!r.state_compared && !r.calls_compared && !r.commands_compared);
     CHECK(r.exit_code() == 2);  // a candidate that recorded nothing does not pass
 
+    // A layer counts as recorded when any tick has it, not only the first.
+    Golden late = g, late_altered;
+    for (std::size_t t = 0; t + 1 < kTicks; ++t) {
+        late.ticks[t].calls.clear();
+        late.ticks[t].frame.reset();
+    }
+    late_altered = late;
+    late_altered.ticks[kTicks - 1].frame->draws += 1;
+    late_altered.ticks[kTicks - 1].calls[0].input[0] ^= 1;
+    r = compare(late, late_altered);
+    CHECK(r.commands_compared && r.commands && r.commands->tick == kTicks - 1);
+    CHECK(r.calls_compared && r.call && r.call->tick == kTicks - 1 && r.call->index == 0);
+
     // The recorder string is not compared: a candidate names its own.
     c = g;
     c.recorder = "another recorder";
@@ -275,6 +292,54 @@ static void test_runs_that_cannot_be_compared() {
     CHECK(!r.error.empty() && r.exit_code() == 2);
 }
 
+static std::string write_golden(const std::filesystem::path& path, const Golden& g) {
+    Bytes bytes;
+    std::string error;
+    CHECK(spode::golden::encode(g, bytes, error));
+    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()),
+                                                static_cast<std::streamsize>(bytes.size()));
+    return path.string();
+}
+
+// The whole path, from files to printed report.
+static void test_files_and_report_text() {
+    const auto dir = std::filesystem::temp_directory_path() / "spode_judge_test";
+    std::filesystem::create_directories(dir);
+    const Golden g = base_golden();
+    Golden c = g;
+    c.ticks[3].calls[1].output[0] ^= 0xFF;  // tick 3 calls alpha, beta, gamma
+    for (std::size_t t = 3; t < kTicks; ++t) c.ticks[t].state[0] = 0xABC;
+    c.ticks[4].frame->draws = 6;
+    const std::string golden_path = write_golden(dir / "golden.golden", g);
+    const std::string candidate_path = write_golden(dir / "candidate.golden", c);
+
+    std::ostringstream same;
+    CHECK(judge_files(golden_path, golden_path, same) == 0);
+    CHECK(same.str() == "state: match\ncommands: match\ncalls: match\nverdict: match\n");
+
+    std::ostringstream diff;
+    CHECK(judge_files(golden_path, candidate_path, diff) == 1);
+    CHECK(diff.str() ==
+          "state: first difference at tick 3: \"rng\" (hash 0) golden 0x0000000000000067 candidate "
+          "0x0000000000000abc\n"
+          "commands: first difference at tick 4: draws golden 5 candidate 6\n"
+          "calls: first difference at tick 3, call 1: \"beta\" output differs at byte 0 (golden 4 bytes, "
+          "candidate 4 bytes)\n"
+          "verdict: diverged, first at tick 3\n");
+
+    std::ostringstream missing;
+    CHECK(judge_files(golden_path, (dir / "absent.golden").string(), missing) == 2);
+    CHECK(missing.str() == "error: cannot open candidate file\n");
+
+    const auto broken = dir / "broken.golden";
+    std::ofstream(broken, std::ios::binary) << "not a golden";
+    std::ostringstream invalid;
+    CHECK(judge_files(broken.string(), golden_path, invalid) == 2);
+    CHECK(invalid.str().starts_with("error: golden is not a valid golden: "));
+
+    std::filesystem::remove_all(dir);
+}
+
 int main() {
     test_identical_goldens_pass();
     test_names_the_altered_tick_and_function();
@@ -284,6 +349,7 @@ int main() {
     test_call_kinds();
     test_layers_missing_on_one_side_are_skipped();
     test_runs_that_cannot_be_compared();
+    test_files_and_report_text();
     if (failures == 0) std::printf("judge: all tests passed\n");
     return failures == 0 ? 0 : 1;
 }

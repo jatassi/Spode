@@ -26,6 +26,8 @@ Presets: `debug`, `release`, and `ci` (release with warnings as errors).
 | `apps/prop-roundtrip/` | `spode-prop-roundtrip`, which checks that the PROP files in game packages read and write back unchanged |
 | `apps/creation-roundtrip/` | `spode-creation-roundtrip`, which checks that creation PNGs decode and encode back unchanged |
 | `harness/tape/` | Reader and writer for input tapes ([format](docs/tape-format-v0.md)) |
+| `harness/golden/` | Reader and writer for goldens ([format](docs/golden-format-v0.md)) |
+| `harness/judge/` | `spode-judge`, which compares a candidate run with a golden and names the first tick and function that differ ([readme](harness/judge/README.md)) |
 | `harness/nulld3d9/` | A Direct3D 9 that renders nothing, for oracle runs with rendering off ([readme](harness/nulld3d9/README.md)) |
 | `tests/` | Tests run by `ctest`, including a test that the guard rejects EA files |
 | `tools/workgraph/` | Headless Ghidra pipeline that exports the private work-graph database ([note](docs/research/ghidra-export.md)) |

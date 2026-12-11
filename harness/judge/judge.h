@@ -1,9 +1,11 @@
 // Judge layers 1 and 2: compares a candidate run with a golden by the state
 // hashes, the graphics command hashes and the function records of every tick.
+// README.md describes the command-line tool.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <iosfwd>
 #include <optional>
 #include <string>
 
@@ -80,5 +82,12 @@ struct Report {
 // every record, so the first differing function record is found by reading
 // them in order; no re-run is needed to narrow it down.
 Report compare(const golden::Golden& golden, const golden::Golden& candidate);
+
+// Writes the report as text, one line per layer and a closing verdict.
+void print(const Report& report, std::ostream& out);
+
+// Reads and compares two golden files and prints the report (or why a file
+// could not be read). Returns the exit code.
+int judge_files(const std::string& golden_path, const std::string& candidate_path, std::ostream& out);
 
 }  // namespace spode::judge

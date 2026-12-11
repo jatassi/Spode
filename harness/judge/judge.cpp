@@ -1,6 +1,11 @@
 #include "judge.h"
 
 #include <algorithm>
+#include <fstream>
+#include <iomanip>
+#include <iterator>
+#include <ostream>
+#include <sstream>
 
 namespace spode::judge {
 
@@ -90,6 +95,27 @@ std::optional<CallDiff> first_call_diff(const Golden& g, const Golden& c) {
     return std::nullopt;
 }
 
+std::string hex(std::uint64_t v) {
+    std::ostringstream s;
+    s << "0x" << std::hex << std::setw(16) << std::setfill('0') << v;
+    return s.str();
+}
+
+bool read_golden(const std::string& path, const char* role, Golden& out, std::ostream& log) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        log << "error: cannot open " << role << " file\n";
+        return false;
+    }
+    Bytes bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    std::string error;
+    if (!golden::decode(bytes.data(), bytes.size(), out, error)) {
+        log << "error: " << role << " is not a valid golden: " << error << "\n";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 std::optional<std::uint64_t> Report::first_divergent_tick() const {
@@ -130,6 +156,85 @@ Report compare(const Golden& g, const Golden& c) {
         r.call = first_call_diff(g, c);
     }
     return r;
+}
+
+void print(const Report& r, std::ostream& out) {
+    if (!r.error.empty()) {
+        out << "error: " << r.error << "\n";
+        return;
+    }
+    out << "state: ";
+    if (!r.state_compared) {
+        out << "skipped, not recorded on both sides\n";
+    } else if (!r.state) {
+        out << "match\n";
+    } else {
+        out << "first difference at tick " << r.state->tick << ": \"" << r.state->name << "\" (hash "
+            << r.state->index << ") golden " << hex(r.state->golden) << " candidate " << hex(r.state->candidate)
+            << "\n";
+    }
+    out << "commands: ";
+    if (!r.commands_compared) {
+        out << "skipped, not recorded on both sides\n";
+    } else if (!r.commands) {
+        out << "match\n";
+    } else if (r.commands->field == "missing") {
+        out << "first difference at tick " << r.commands->tick << ": the candidate has no FRAME\n";
+    } else if (r.commands->field == "extra") {
+        out << "first difference at tick " << r.commands->tick << ": only the candidate has a FRAME\n";
+    } else {
+        const bool is_hash = r.commands->field.ends_with("_hash");
+        out << "first difference at tick " << r.commands->tick << ": " << r.commands->field << " golden ";
+        if (is_hash) {
+            out << hex(r.commands->golden) << " candidate " << hex(r.commands->candidate) << "\n";
+        } else {
+            out << r.commands->golden << " candidate " << r.commands->candidate << "\n";
+        }
+    }
+    out << "calls: ";
+    if (!r.calls_compared) {
+        out << "skipped, not recorded on both sides\n";
+    } else if (!r.call) {
+        out << "match\n";
+    } else {
+        const CallDiff& d = *r.call;
+        out << "first difference at tick " << d.tick << ", call " << d.index << ": ";
+        switch (d.kind) {
+            case CallDiff::Kind::Function:
+                out << "golden called \"" << d.golden_function << "\", candidate called \"" << d.candidate_function
+                    << "\"\n";
+                break;
+            case CallDiff::Kind::Missing:
+                out << "golden called \"" << d.golden_function << "\", candidate has no more calls in this tick\n";
+                break;
+            case CallDiff::Kind::Extra:
+                out << "candidate called \"" << d.candidate_function << "\", golden has no more calls in this tick\n";
+                break;
+            case CallDiff::Kind::Input:
+            case CallDiff::Kind::Output:
+                out << "\"" << d.golden_function << "\" " << (d.kind == CallDiff::Kind::Input ? "input" : "output")
+                    << " differs at byte " << d.offset << " (golden " << d.golden_size << " bytes, candidate "
+                    << d.candidate_size << " bytes)\n";
+                break;
+        }
+    }
+    if (r.exit_code() == 0) {
+        out << "verdict: match\n";
+    } else if (r.exit_code() == 2) {
+        out << "verdict: nothing to compare, no layer is recorded on both sides\n";
+    } else if (auto tick = r.first_divergent_tick()) {
+        out << "verdict: diverged, first at tick " << *tick << "\n";
+    } else {
+        out << "verdict: diverged, in function records only\n";
+    }
+}
+
+int judge_files(const std::string& golden_path, const std::string& candidate_path, std::ostream& out) {
+    Golden g, c;
+    if (!read_golden(golden_path, "golden", g, out) || !read_golden(candidate_path, "candidate", c, out)) return 2;
+    Report r = compare(g, c);
+    print(r, out);
+    return r.exit_code();
 }
 
 }  // namespace spode::judge
