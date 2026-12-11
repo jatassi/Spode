@@ -42,6 +42,11 @@ if(Python3_FOUND)
                    ${PROJECT_SOURCE_DIR}/tools/workgraph/creator-list.py)
 endif()
 
+# Parts looked up by name in packages the test writes into the build tree.
+add_executable(spode_part_test assets/part_test.cpp)
+target_link_libraries(spode_part_test PRIVATE spode_core spode_warnings)
+add_test(NAME part COMMAND spode_part_test ${CMAKE_CURRENT_BINARY_DIR}/part-test)
+
 add_executable(spode_compare_buffer_test formats/compare_buffer_test.cpp)
 target_include_directories(spode_compare_buffer_test PRIVATE ${PROJECT_SOURCE_DIR}/apps/dbpf-roundtrip)
 target_link_libraries(spode_compare_buffer_test PRIVATE spode_warnings)
