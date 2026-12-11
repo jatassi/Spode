@@ -11,8 +11,10 @@
 #include <vector>
 
 #include "../tape/tape.h"
+#include "sched.h"
 
 namespace tp = spode::tape;
+namespace sched = spode::sched;
 
 namespace {
 
@@ -33,12 +35,12 @@ std::size_t g_tick = 0;             // index of the tick in progress
 bool g_replay_done = false;
 std::uint64_t g_record_dt_ns = 16'000'000, g_record_ticks = 0;
 bool g_fast = false, g_exit_at_end = false;
+std::size_t g_trace_first = 1, g_trace_last = 0;   // ticks to trace, from SPODE_SHIM_TRACE=<first>-<last>
 
-// Virtual clock. It moves by the tick's dt at each presented frame, by a main-thread Sleep, and
-// by kQueryStep on every read, so that code waiting for time to pass always gets there.
-constexpr std::uint64_t kQueryStep = 100;
-std::uint64_t g_now_ns = 0, g_tick_end_ns = 0;
-DWORD g_main_thread = 0;
+// The virtual clock is in sched.cpp. It moves by the tick's dt at each presented frame, by a
+// main-thread Sleep, and by a step on every read by the main thread, so that code waiting for
+// time to pass always gets there.
+std::uint64_t g_tick_end_ns = 0;
 unsigned g_time_calls = 0, g_tsc_calls = 0, g_threads_started = 0, g_delivered = 0, g_unreplayed = 0, g_thread_ordinal = 0;
 
 // Input state as the tape describes it. The game's polling calls are answered from here.
@@ -63,9 +65,8 @@ void logf(const char* format, ...) {
 }
 
 std::uint64_t now_ns() {
-    Guard guard;
-    ++g_time_calls;
-    return g_now_ns += kQueryStep;
+    InterlockedIncrement(reinterpret_cast<LONG*>(&g_time_calls));
+    return sched::read_clock();
 }
 
 // ---- time ----------------------------------------------------------------------------------
@@ -102,20 +103,23 @@ long __cdecl my_time32(long* out) {
     if (out) *out = t;
     return t;
 }
-// A sleep moves the clock when the main thread asks for it, so a loop that sleeps until a
-// time arrives. Before the first frame every thread's sleep does, because startup code waits
-// on the clock from other threads while the main thread waits on them.
-bool sleep_moves_clock(DWORD ms) {
-    if (ms == INFINITE || (GetCurrentThreadId() != g_main_thread && g_tick > 0)) return false;
-    Guard guard;
-    g_now_ns += std::uint64_t{ms} * 1'000'000;
-    return true;
+void WINAPI my_Sleep(DWORD ms) { sched::sleep(ms, FALSE, g_fast); }
+DWORD WINAPI my_SleepEx(DWORD ms, BOOL alertable) { return sched::sleep(ms, alertable, g_fast); }
+DWORD WINAPI my_WaitForSingleObject(HANDLE handle, DWORD ms) { return sched::wait(1, &handle, FALSE, ms, FALSE); }
+DWORD WINAPI my_WaitForMultipleObjects(DWORD count, const HANDLE* handles, BOOL all, DWORD ms) {
+    return sched::wait(count, handles, all, ms, FALSE);
 }
-void WINAPI my_Sleep(DWORD ms) {
-    if (!sleep_moves_clock(ms) || !g_fast) Sleep(ms);
+DWORD WINAPI my_WaitForMultipleObjectsEx(DWORD count, const HANDLE* handles, BOOL all, DWORD ms, BOOL alertable) {
+    return sched::wait(count, handles, all, ms, alertable);
 }
-DWORD WINAPI my_SleepEx(DWORD ms, BOOL alertable) {
-    return !sleep_moves_clock(ms) || !g_fast || alertable ? SleepEx(ms, alertable) : 0;
+void WINAPI my_EnterCriticalSection(CRITICAL_SECTION* section) { sched::enter(section); }
+void WINAPI my_LeaveCriticalSection(CRITICAL_SECTION* section) {
+    LeaveCriticalSection(section);
+    sched::left(section);
+}
+DWORD WINAPI my_ResumeThread(HANDLE thread) {
+    sched::resumed(thread);
+    return ResumeThread(thread);
 }
 
 LONG CALLBACK on_exception(EXCEPTION_POINTERS* info) {   // a patched rdtsc
@@ -195,7 +199,7 @@ WPARAM mouse_keys() {
 bool to_message(const tp::Event& event, MSG& m) {   // reads the input state; see build()
     m = MSG{};
     m.hwnd = g_window;
-    m.time = static_cast<DWORD>(g_now_ns / 1'000'000);
+    m.time = static_cast<DWORD>(sched::clock() / 1'000'000);
     m.pt = g_cursor;
     ClientToScreen(g_window, &m.pt);
     LPARAM at = MAKELPARAM(g_cursor.x, g_cursor.y);
@@ -253,6 +257,7 @@ BOOL peek(BOOL (WINAPI* real)(MSG*, HWND, UINT, UINT, UINT), MSG* m, HWND window
     for (;;) {
         BOOL got = real(m, window, lo, hi, flags);
         if (!got) return FALSE;
+        if (g_trace_first <= g_tick && g_tick <= g_trace_last) logf("  message %#x %#zx %#zx\n", m->message, static_cast<std::size_t>(m->wParam), static_cast<std::size_t>(m->lParam));
         if (g_mode == Mode::Replay && is_input(m->message)) {   // live input is not part of the tape
             if (!(flags & PM_REMOVE)) real(m, m->hwnd, m->message, m->message, PM_REMOVE);
             continue;
@@ -285,21 +290,26 @@ struct Start {
     unsigned ordinal;
     void* routine;
     void* argument;
+    void* thread;   // the scheduler's
 };
 template <typename Routine>
 unsigned run(void* raw) {
     Start start = *static_cast<Start*>(raw);
     delete static_cast<Start*>(raw);
+    sched::born(start.thread);
     logf("thread %u runs\n", start.ordinal);
-    return static_cast<unsigned>(reinterpret_cast<Routine>(start.routine)(start.argument));
+    auto result = static_cast<unsigned>(reinterpret_cast<Routine>(start.routine)(start.argument));
+    logf("thread %u ends\n", start.ordinal);
+    sched::died();
+    return result;
 }
 DWORD WINAPI run_win32(void* raw) { return run<LPTHREAD_START_ROUTINE>(raw); }
 unsigned __stdcall run_crt(void* raw) { return run<unsigned (__stdcall*)(void*)>(raw); }
 
-Start* note_thread(void* routine, void* argument, const char* how) {
+Start* note_thread(void* routine, void* argument, DWORD flags, const char* how) {
     Guard guard;
     ++g_threads_started;
-    auto* start = new Start{++g_thread_ordinal, routine, argument};
+    auto* start = new Start{++g_thread_ordinal, routine, argument, sched::spawn(flags & CREATE_SUSPENDED)};
     auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleA(nullptr));
     logf("thread %u created in tick %zu by %s, routine at image offset %#zx\n", start->ordinal, g_tick, how,
          static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(routine) - base));
@@ -307,13 +317,23 @@ Start* note_thread(void* routine, void* argument, const char* how) {
 }
 HANDLE WINAPI my_CreateThread(SECURITY_ATTRIBUTES* sa, SIZE_T stack, LPTHREAD_START_ROUTINE routine, void* argument,
                               DWORD flags, DWORD* id) {
-    return CreateThread(sa, stack, run_win32, note_thread(reinterpret_cast<void*>(routine), argument, "CreateThread"), flags, id);
+    Start* start = note_thread(reinterpret_cast<void*>(routine), argument, flags, "CreateThread");
+    DWORD made = 0;
+    HANDLE handle = CreateThread(sa, stack, run_win32, start, flags, &made);
+    sched::created(start->thread, made);
+    if (id) *id = made;
+    return handle;
 }
 using BeginThreadEx = std::uintptr_t (__cdecl*)(void*, unsigned, unsigned (__stdcall*)(void*), void*, unsigned, unsigned*);
 BeginThreadEx real_beginthreadex = nullptr;
 std::uintptr_t __cdecl my_beginthreadex(void* sa, unsigned stack, unsigned (__stdcall* routine)(void*), void* argument,
                                         unsigned flags, unsigned* id) {
-    return real_beginthreadex(sa, stack, run_crt, note_thread(reinterpret_cast<void*>(routine), argument, "_beginthreadex"), flags, id);
+    Start* start = note_thread(reinterpret_cast<void*>(routine), argument, flags, "_beginthreadex");
+    unsigned made = 0;
+    std::uintptr_t handle = real_beginthreadex(sa, stack, run_crt, start, flags, &made);
+    sched::created(start->thread, made);
+    if (id) *id = made;
+    return handle;
 }
 
 // ---- frames --------------------------------------------------------------------------------
@@ -338,7 +358,8 @@ void finish(const char* why) {
 
 void on_frame() {   // after each presented frame: close the tick and open the next
     Guard guard;
-    std::uint64_t dt = g_record_dt_ns;
+    std::uint64_t dt = g_record_dt_ns, now = sched::clock();
+    sched::Counts counts = sched::take_counts();
     if (g_mode == Mode::Record) {
         g_tape.ticks.push_back(g_current);
     } else if (!g_replay_done) {
@@ -347,11 +368,12 @@ void on_frame() {   // after each presented frame: close the tick and open the n
         for (const tp::Event& event : g_queue) apply(event);
         g_queue.clear();
     }
-    logf("tick %zu events %zu time-calls %u tsc %u threads %u late %d\n", g_tick,
+    logf("tick %zu events %zu time-calls %u tsc %u threads %u late %d switches %u advances %u outside %u locks %u\n", g_tick,
          g_mode == Mode::Record ? g_current.events.size() : static_cast<std::size_t>(g_delivered), g_time_calls,
-         g_tsc_calls, g_threads_started, g_now_ns > g_tick_end_ns ? 1 : 0);
+         g_tsc_calls, g_threads_started, now > g_tick_end_ns ? 1 : 0, counts.switches, counts.advances, counts.outside, counts.locks);
     g_time_calls = g_tsc_calls = g_threads_started = g_delivered = g_unreplayed = 0;
     ++g_tick;
+    sched::trace(g_tick >= g_trace_first && g_tick <= g_trace_last);
     if (g_mode == Mode::Record) {
         bool stop = g_record_ticks && g_tick >= g_record_ticks;
         if (!stop && g_tick % 16 == 0) stop = GetFileAttributesA((g_tape_path + ".stop").c_str()) != INVALID_FILE_ATTRIBUTES;
@@ -365,8 +387,9 @@ void on_frame() {   // after each presented frame: close the tick and open the n
             g_queue.assign(g_tape.ticks[g_tick].events.begin(), g_tape.ticks[g_tick].events.end());
         }
     }
-    g_now_ns = g_tick_end_ns > g_now_ns ? g_tick_end_ns : g_now_ns;   // a tick lasts at least its dt
-    g_tick_end_ns = g_now_ns + dt;
+    now = g_tick_end_ns > now ? g_tick_end_ns : now;   // a tick lasts at least its dt
+    sched::move_clock(now);
+    g_tick_end_ns = now + dt;
 }
 
 void patch(void** slot, void* value) {
@@ -384,6 +407,7 @@ CreateDeviceFn real_CreateDevice = nullptr;
 HRESULT WINAPI my_Present(void* self, const RECT* a, const RECT* b, HWND w, const void* r) {
     HRESULT result = real_Present(self, a, b, w, r);
     on_frame();
+    sched::yield();
     return result;
 }
 HRESULT WINAPI my_CreateDevice(void* self, UINT adapter, int type, HWND window, DWORD flags, void* pp, void** out) {
@@ -452,7 +476,6 @@ void load_tsc_sites(const std::string& path) {
 
 void start() {
     InitializeCriticalSection(&g_lock);
-    g_main_thread = GetCurrentThreadId();   // the loader runs this on the game's first thread
     std::string mode = env("SPODE_SHIM");
     g_mode = mode == "record" ? Mode::Record : mode == "replay" ? Mode::Replay : Mode::Off;
     if (g_mode == Mode::Off) return;
@@ -461,6 +484,7 @@ void start() {
     if (!log.empty()) g_log = std::fopen(log.c_str(), "w");
     g_fast = env("SPODE_SHIM_FAST") == "1";
     g_exit_at_end = env("SPODE_SHIM_EXIT") == "1";
+    std::sscanf(env("SPODE_SHIM_TRACE").c_str(), "%zu-%zu", &g_trace_first, &g_trace_last);
     if (g_mode == Mode::Record) {
         if (!env("SPODE_SHIM_DT_MS").empty()) g_record_dt_ns = std::strtoull(env("SPODE_SHIM_DT_MS").c_str(), nullptr, 10) * 1'000'000;
         g_record_ticks = std::strtoull(env("SPODE_SHIM_TICKS").c_str(), nullptr, 10);
@@ -485,7 +509,10 @@ void start() {
         g_record_dt_ns = g_tape.ticks.back().dt_ns;   // the step to keep using after the tape ends
     }
     g_tick_end_ns = g_mode == Mode::Record ? g_record_dt_ns : g_tape.ticks[0].dt_ns;   // tick 0 has a length too
-    logf("mode %s, seed %llu\n", mode.c_str(), static_cast<unsigned long long>(g_tape.initial.rng_seed));
+    bool cooperative = env("SPODE_SHIM_THREADS") != "free";
+    logf("mode %s, seed %llu, threads %s\n", mode.c_str(), static_cast<unsigned long long>(g_tape.initial.rng_seed),
+         cooperative ? "scheduled" : "free");
+    sched::start(cooperative, logf);   // the loader runs this on the game's first thread
     hook("winmm.dll", "timeGetTime", reinterpret_cast<void*>(my_timeGetTime));
     hook("kernel32.dll", "GetTickCount", reinterpret_cast<void*>(my_GetTickCount));
     hook("kernel32.dll", "QueryPerformanceCounter", reinterpret_cast<void*>(my_QueryPerformanceCounter));
@@ -495,6 +522,14 @@ void start() {
     hook("kernel32.dll", "Sleep", reinterpret_cast<void*>(my_Sleep));
     hook("kernel32.dll", "SleepEx", reinterpret_cast<void*>(my_SleepEx));
     hook("kernel32.dll", "CreateThread", reinterpret_cast<void*>(my_CreateThread));
+    hook("kernel32.dll", "ResumeThread", reinterpret_cast<void*>(my_ResumeThread));
+    if (cooperative) {
+        hook("kernel32.dll", "WaitForSingleObject", reinterpret_cast<void*>(my_WaitForSingleObject));
+        hook("kernel32.dll", "WaitForMultipleObjects", reinterpret_cast<void*>(my_WaitForMultipleObjects));
+        hook("kernel32.dll", "WaitForMultipleObjectsEx", reinterpret_cast<void*>(my_WaitForMultipleObjectsEx));
+        hook("kernel32.dll", "EnterCriticalSection", reinterpret_cast<void*>(my_EnterCriticalSection));
+        hook("kernel32.dll", "LeaveCriticalSection", reinterpret_cast<void*>(my_LeaveCriticalSection));
+    }
     hook("msvcr90.dll", "_time64", reinterpret_cast<void*>(my_time64));
     hook("msvcr90.dll", "_time32", reinterpret_cast<void*>(my_time32));
     real_beginthreadex = reinterpret_cast<BeginThreadEx>(hook("msvcr90.dll", "_beginthreadex", reinterpret_cast<void*>(my_beginthreadex)));
