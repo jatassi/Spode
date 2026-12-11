@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "spode/formats/dbpf.hpp"
-#include "spode/formats/prop.hpp"
 #include "spode/formats/refpack.hpp"
 
 using namespace spode::formats;
@@ -66,37 +65,5 @@ int main(int argc, char** argv) {
   corrupt[4] = 200;  // declares the wrong size
   save("corrupt/a.package", build(corrupt));
   save("garbage/a.package", "this is not a package");
-
-  // Packages for spode-prop-roundtrip: two PROP files, one of them compressed,
-  // beside a resource of another type; and one PROP file that does not parse.
-  Property number, key;
-  number.id = 1;
-  number.type = PropType::Int32;
-  number.flags = 0x001C;
-  number.values = std::vector<std::int32_t>(100, 7);
-  key.id = 2;
-  key.type = PropType::Key;
-  key.values = std::vector<PropKey>{{1, 2, 3}};
-  key.padding = {0xDE, 0xAD, 0xBE, 0xEF};
-  const Bytes props = write_prop(PropertyList{{number, key}});
-  const auto build_props = [&](const Bytes& first) {
-    const std::vector<Bytes> stored = {first, refpack_compress(props), hello};
-    DbpfPackage package;
-    for (std::size_t i = 0; i < stored.size(); ++i) {
-      DbpfEntry entry;
-      entry.key = {i < 2 ? kPropResourceType : 9, 0, static_cast<std::uint32_t>(0xA0 + i)};
-      entry.stored_size = entry.memory_size = static_cast<std::uint32_t>(stored[i].size());
-      package.entries.push_back(entry);
-    }
-    package.entries[1].memory_size = static_cast<std::uint32_t>(props.size());
-    package.entries[1].compression = kDbpfStoredRefPack;
-    std::ostringstream packed_out;
-    write_dbpf(packed_out, package, [&](std::size_t i) { return stored[i]; });
-    return packed_out.str();
-  };
-  save("props-good/a.package", build_props(props));
-  Bytes cut = props;
-  cut.pop_back();
-  save("props-bad/a.package", build_props(cut));
   return 0;
 }
