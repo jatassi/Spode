@@ -98,6 +98,58 @@ void test_layout() {
   CHECK(s.package.entries[1].offset == 101);
 }
 
+std::uint64_t u64(const Bytes& bytes, std::size_t at) { return u32(bytes, at) | std::uint64_t{u32(bytes, at + 4)} << 32; }
+
+// Checks the bytes of the DBBF header and of indexes with other flags.
+void test_layout_variants() {
+  // DBBF, sharing only the type: records hold group, extra, instance and an 8-byte offset.
+  Sample wide;
+  wide.package.wide = true;
+  wide.package.index_major_version = 7;
+  wide.package.index_flags = kDbpfSharedType;
+  wide.package.shared_type = 0x99;
+  wide.package.entries[0].key.type = wide.package.entries[1].key.type = 0x99;
+  wide.package.entries[0].extra = 0xE0;
+  wide.package.entries[1].extra = 0xE1;
+  Bytes file = write(wide.package, wide.stored);
+  const std::size_t data = wide.hello.size() + wide.packed.size();
+  CHECK(Bytes(file.begin(), file.begin() + 4) == text("DBBF"));
+  CHECK(u32(file, 4) == 3 && u32(file, 8) == 0);
+  CHECK(u32(file, 32) == 7);            // index major version
+  CHECK(u32(file, 36) == 2);            // entry count
+  CHECK(u64(file, 40) == 8 + 2 * 32);   // index size
+  CHECK(u32(file, 48) == 0);
+  CHECK(u32(file, 52) == 3);            // index minor version
+  CHECK(u64(file, 56) == 120 + data);   // index offset
+  for (std::size_t at = 64; at < 120; at += 4) CHECK(u32(file, at) == 0);
+  CHECK(Bytes(file.begin() + 120, file.begin() + 125) == wide.hello);
+  std::size_t at = 120 + data;
+  CHECK(file.size() == at + 8 + 2 * 32);
+  CHECK(u32(file, at) == 1 && u32(file, at + 4) == 0x99);  // flags, shared type
+  at += 8 + 32;  // the second record
+  CHECK(u32(file, at) == 0x55 && u32(file, at + 4) == 0xE1 && u32(file, at + 8) == 0x66);
+  CHECK(u64(file, at + 12) == 125);
+  CHECK(u32(file, at + 20) == (0x80000000u | wide.packed.size()) && u32(file, at + 24) == 300);
+  CHECK(u32(file, at + 28) == 0x0001FFFFu);
+
+  // DBPF, sharing type and group: the shared values come in that order, and
+  // records hold extra and instance.
+  Sample both;
+  both.package.index_major_version = 7;
+  both.package.index_flags = kDbpfSharedType | kDbpfSharedGroup;
+  both.package.shared_type = 0x99;
+  both.package.shared_group = 0x88;
+  for (DbpfEntry& e : both.package.entries) e.key = {0x99, 0x88, e.key.instance};
+  both.package.entries[1].extra = 0xE1;
+  file = write(both.package, both.stored);
+  CHECK(u32(file, 32) == 7 && u32(file, 44) == 12 + 2 * 24 && u32(file, 64) == 96 + data);
+  at = 96 + data;
+  CHECK(u32(file, at) == 3 && u32(file, at + 4) == 0x99 && u32(file, at + 8) == 0x88);
+  at += 12 + 24;
+  CHECK(u32(file, at) == 0xE1 && u32(file, at + 4) == 0x66 && u32(file, at + 8) == 101);
+  CHECK(u32(file, at + 12) == (0x80000000u | both.packed.size()) && u32(file, at + 16) == 300);
+}
+
 void test_read() {
   Sample s;
   const Bytes file = write(s.package, s.stored);
@@ -225,6 +277,7 @@ void test_write_rejects_bad_packages() {
 
 int main() {
   test_layout();
+  test_layout_variants();
   test_read();
   test_round_trip();
   test_read_rejects_malformed_packages();

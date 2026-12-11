@@ -26,7 +26,10 @@ inline constexpr std::uint16_t kDbpfStoredRefPack = 0xFFFF;
 // package back reproduces its index exactly.
 struct DbpfEntry {
   ResourceKey key;
-  // A third ID field between group and instance. Its meaning is unknown.
+  // A third ID field whose meaning is unknown. SporeModder FX only handles
+  // indexes that share it (kDbpfSharedExtra) and never reads it from a record.
+  // Its place in a record, between group and instance, follows published
+  // notes on the related Sims 3 package format and is unconfirmed for Spore.
   std::uint32_t extra = 0;
   // Where the resource's bytes start in the file. write_dbpf() sets it.
   std::uint64_t offset = 0;
@@ -84,7 +87,9 @@ std::vector<std::uint8_t> read_resource(std::istream& in, const DbpfEntry& entry
 // the index. `stored(i)` supplies the bytes of entry i as they go in the file,
 // and must return entries[i].stored_size bytes. Sets the entries' offsets and
 // the package's index offset and size. Throws std::invalid_argument if the
-// package cannot be represented, such as an entry that differs from a shared ID.
+// package cannot be represented, such as an entry that differs from a shared
+// ID; if `stored` returns the wrong number of bytes, part of the package has
+// already been written by then.
 void write_dbpf(std::ostream& out, DbpfPackage& package,
                 const std::function<std::vector<std::uint8_t>(std::size_t)>& stored);
 
