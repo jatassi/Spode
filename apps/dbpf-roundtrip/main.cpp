@@ -1,6 +1,8 @@
 // Checks that DBPF packages survive a round trip: each package is read, written
 // back from what was read, and compared byte for byte with the original. Every
-// resource is also decompressed. Prints one line per package and a summary;
+// resource is also decompressed. Resources keep their stored (compressed) bytes
+// and their place in the file, and stretches of the file that no entry refers
+// to are carried over as they are. Prints one line per package and a summary;
 // only file names are printed, never the directories they were found in.
 #include <algorithm>
 #include <cctype>
@@ -58,7 +60,7 @@ class CompareBuffer : public std::streambuf {
 
 struct Totals {
   std::uint64_t packages = 0, identical = 0, entries = 0, compressed = 0, bad_resources = 0;
-  std::uint64_t raw_size_mismatches = 0, recompressed_identical = 0;
+  std::uint64_t raw_size_mismatches = 0, recompressed_identical = 0, unused_bytes = 0, packages_with_unused = 0;
   std::map<std::string, std::uint64_t> kinds;          // magic and versions
   std::map<std::uint32_t, std::uint64_t> index_flags;  // packages by index flags
   std::map<unsigned, std::uint64_t> refpack_flags;     // compressed resources by first byte
@@ -117,7 +119,7 @@ void print_layout(std::istream& in, const DbpfPackage& package, std::uint64_t fi
 // Returns true if the package round-trips and all its resources decode.
 bool check_package(const fs::path& path, const std::string& name, bool recompress, bool layout, Totals& totals) {
   ++totals.packages;
-  std::uint64_t entries = 0, bad_resources = 0, misplaced = 0;
+  std::uint64_t entries = 0, bad_resources = 0, unused_bytes = 0;
   std::string problem;
   std::optional<DbpfPackage> as_read;
   std::uint64_t size_as_read = 0;
@@ -136,20 +138,17 @@ bool check_package(const fs::path& path, const std::string& name, bool recompres
                    "." + std::to_string(package.index_minor_version)];
     ++totals.index_flags[package.index_flags];
 
-    // Where the writer will put each resource, to count the entries that are elsewhere.
-    std::uint64_t expected_offset = package.wide ? kDbbfHeaderSize : kDbpfHeaderSize;
-    for (const DbpfEntry& entry : package.entries) {
-      if (entry.offset != expected_offset) ++misplaced;
-      expected_offset += entry.stored_size;
-    }
-
-    // write_dbpf() replaces the offsets, so keep the ones the file has.
-    const std::vector<DbpfEntry> entries_as_read = package.entries;
-    const std::uint64_t index_offset_as_read = package.index_offset;
     CompareBuffer buffer(original);
     std::ostream out(&buffer);
-    write_dbpf(out, package, [&](std::size_t i) {
-      const DbpfEntry& entry = entries_as_read[i];
+    const auto unused = [&](std::uint64_t offset, std::uint64_t size) {
+      unused_bytes += size;
+      DbpfEntry stretch;
+      stretch.offset = offset;
+      stretch.stored_size = static_cast<std::uint32_t>(size);
+      return read_stored(in, stretch);
+    };
+    const auto stored = [&](std::size_t i) {
+      const DbpfEntry& entry = package.entries[i];
       std::vector<std::uint8_t> stored = read_stored(in, entry);
       if (entry.compression == kDbpfStoredRefPack) {
         ++totals.compressed;
@@ -167,15 +166,12 @@ bool check_package(const fs::path& path, const std::string& name, bool recompres
         ++bad_resources;
       }
       return stored;
-    });
+    };
+    write_dbpf_in_place(out, package, stored, unused);
     if (buffer.first_difference()) {
       problem = "first difference at offset " + std::to_string(*buffer.first_difference());
     } else if (buffer.written() != file_size) {
       problem = "wrote " + std::to_string(buffer.written()) + " bytes, the file has " + std::to_string(file_size);
-    }
-    if (!problem.empty()) {
-      problem += " (index at " + std::to_string(index_offset_as_read) + ", " + std::to_string(misplaced) +
-                 " resources not in index order after the header)";
     }
   } catch (const std::exception& error) {
     problem = error.what();
@@ -183,11 +179,14 @@ bool check_package(const fs::path& path, const std::string& name, bool recompres
   totals.entries += entries;
   totals.bad_resources += bad_resources;
   if (problem.empty()) ++totals.identical;
+  totals.unused_bytes += unused_bytes;
+  if (unused_bytes > 0) ++totals.packages_with_unused;
   if (bad_resources > 0) {
     if (!problem.empty()) problem += "; ";
     problem += std::to_string(bad_resources) + " resources fail to decode";
   }
   std::cout << (problem.empty() ? "ok    " : "FAIL  ") << name << ": " << entries << " entries";
+  if (unused_bytes > 0) std::cout << ", " << unused_bytes << " unused bytes";
   if (!problem.empty()) std::cout << "; " << problem;
   std::cout << '\n';
   if (as_read) {
@@ -251,7 +250,9 @@ int main(int argc, char** argv) {
   std::cout << "\npackages: " << totals.packages << ", byte-identical after rewrite: " << totals.identical << '\n'
             << "entries: " << totals.entries << ", compressed: " << totals.compressed
             << ", failed to decode: " << totals.bad_resources << '\n'
-            << "uncompressed entries whose stored and memory sizes differ: " << totals.raw_size_mismatches << '\n';
+            << "uncompressed entries whose stored and memory sizes differ: " << totals.raw_size_mismatches << '\n'
+            << "bytes no entry refers to, carried over as they are: " << totals.unused_bytes << " in "
+            << totals.packages_with_unused << " packages\n";
   if (recompress) std::cout << "compressed entries Spode recompresses identically: " << totals.recompressed_identical << '\n';
   for (const auto& [kind, count] : totals.kinds) std::cout << "format " << kind << ": " << count << " packages\n";
   for (const auto& [flags, count] : totals.index_flags) std::cout << "index flags " << flags << ": " << count << " packages\n";

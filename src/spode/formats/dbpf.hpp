@@ -93,4 +93,15 @@ std::vector<std::uint8_t> read_resource(std::istream& in, const DbpfEntry& entry
 void write_dbpf(std::ostream& out, DbpfPackage& package,
                 const std::function<std::vector<std::uint8_t>(std::size_t)>& stored);
 
+// Writes a package with every resource at its entry's offset and the index at
+// the package's index offset, which is how to reproduce a package as it was
+// read. The game's packages keep resources in an order of their own and hold
+// stretches that no entry refers to; `unused(offset, size)` supplies the bytes
+// for each such stretch, and may be empty for a package that has none. Sets
+// the package's index size. Throws std::invalid_argument as write_dbpf() does,
+// and also if resources or the index overlap each other or the header.
+void write_dbpf_in_place(std::ostream& out, DbpfPackage& package,
+                         const std::function<std::vector<std::uint8_t>(std::size_t)>& stored,
+                         const std::function<std::vector<std::uint8_t>(std::uint64_t, std::uint64_t)>& unused);
+
 }  // namespace spode::formats

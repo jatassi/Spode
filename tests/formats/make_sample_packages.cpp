@@ -34,6 +34,10 @@ int main(int argc, char** argv) {
     write_dbpf(out, package, [&](std::size_t i) { return i == 0 ? hello : second; });
     return out.str();
   };
+  const auto read_back = [](const std::string& bytes) {
+    std::istringstream in(bytes);
+    return read_dbpf(in);
+  };
   const auto save = [&](const std::filesystem::path& relative, const std::string& bytes) {
     std::filesystem::create_directories((root / relative).parent_path());
     std::ofstream(root / relative, std::ios::binary) << bytes;
@@ -45,14 +49,17 @@ int main(int argc, char** argv) {
   save("good/ignored.txt", "not a package");
   // Bytes after the index: reading works, but writing back cannot reproduce them.
   save("trailing/a.package", good + "x");
-  // Resources that are not where the writer puts them: one unused byte after
-  // the header, with the index offset and both entries' offsets one higher.
-  std::string shifted = good;
-  shifted.insert(kDbpfHeaderSize, 1, '\0');
-  for (const std::size_t at : {std::size_t{64}, shifted.size() - 2 * 28 + 12, shifted.size() - 28 + 12}) {
-    shifted[at] = static_cast<char>(shifted[at] + 1);
-  }
-  save("shifted/a.package", shifted);
+  // Laid out as the game's packages are: resources out of index order, with
+  // bytes that no entry refers to before them and before the index.
+  DbpfPackage reordered = read_back(good);
+  reordered.entries[1].offset = 100;
+  reordered.entries[0].offset = 100 + packed.size();
+  reordered.index_offset = 105 + packed.size() + 3;
+  std::ostringstream out;
+  write_dbpf_in_place(
+      out, reordered, [&](std::size_t i) { return i == 0 ? hello : packed; },
+      [](std::uint64_t, std::uint64_t size) { return Bytes(static_cast<std::size_t>(size), std::uint8_t{'u'}); });
+  save("good/reordered.package", out.str());
   // A compressed resource that does not decode, in a package that otherwise round-trips.
   Bytes corrupt = packed;
   corrupt[4] = 200;  // declares the wrong size
