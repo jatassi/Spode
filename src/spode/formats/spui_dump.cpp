@@ -1,4 +1,5 @@
 #include "spode/formats/spui_dump.hpp"
+#include "spode/formats/spui_names.hpp"
 
 #include <charconv>
 #include <cstdio>
@@ -106,7 +107,7 @@ class Dumper {
     for (std::size_t i = 0; i < file_.atlases.size(); ++i) line(0, "atlas " + std::to_string(i) + ": " + key(file_.atlases[i]));
     for (std::size_t i = 0; i < file_.hit_masks.size(); ++i) line(0, "hit mask " + std::to_string(i) + ": " + mask(i));
     for (std::size_t i = 0; i < file_.objects.size(); ++i) {
-      if (file_.objects[i].root && !shown_[i]) object(0, i, "root ");
+      if (file_.objects[i].root && !shown_[i]) object(0, i, "");
     }
     for (std::size_t i = 0; i < file_.objects.size(); ++i) {
       if (!shown_[i]) object(0, i, "apart from the roots' trees: ");
@@ -125,32 +126,40 @@ class Dumper {
   void object(int depth, std::size_t index, const std::string& prefix) {
     shown_[index] = true;
     const SpuiObject& o = file_.objects[index];
-    line(depth, prefix + "object " + std::to_string(index) + ": class " + hex(o.class_id));
-    properties(depth + 1, o.properties);
+    const int named = spui_find_class(o.class_id);
+    line(depth, prefix + (o.root ? "root object " : "object ") + std::to_string(index) + ": " +
+                    (named < 0 ? "class " + hex(o.class_id) : std::string(spui_class_name(named))));
+    properties(depth + 1, o.properties, named);
   }
 
-  void properties(int depth, const std::vector<SpuiProperty>& list) {
-    for (const SpuiProperty& p : list) std::visit([&](const auto& v) { property(depth, p, v); }, p.values);
+  // `named` is the class whose properties these are, if it is known by name.
+  void properties(int depth, const std::vector<SpuiProperty>& list, int named) {
+    for (const SpuiProperty& p : list) {
+      const SpuiPropertyName name = spui_find_property(named, p.id);
+      std::visit([&](const auto& v) { property(depth, p, name, v); }, p.values);
+    }
   }
 
-  std::string head(const SpuiProperty& p, std::size_t count) const {
-    std::string out = hex(p.id) + " " + type_name(p.type());
+  // A property is shown by name if its class has one for it, otherwise by ID.
+  std::string head(const SpuiProperty& p, const SpuiPropertyName& name, std::size_t count) const {
+    std::string out = (name.name != nullptr ? std::string(name.name) : hex(p.id)) + " " + type_name(p.type());
     if (count != 1) out += "[" + std::to_string(count) + "]";
     return out;
   }
 
   // Plain values go on the property's line.
   template <typename T>
-  void property(int depth, const SpuiProperty& p, const std::vector<T>& values) {
-    std::string out = head(p, values.size()) + " =";
+  void property(int depth, const SpuiProperty& p, const SpuiPropertyName& name, const std::vector<T>& values) {
+    std::string out = head(p, name, values.size()) + " =";
     for (std::size_t i = 0; i < values.size(); ++i) out += (i == 0 ? " " : ", ") + value(static_cast<T>(values[i]));
     line(depth, out);
   }
 
   // A reference to nothing or to an image, atlas or hit mask is one line; an
   // object is written out beneath, once.
-  void property(int depth, const SpuiProperty& p, const std::vector<SpuiReference>& values) {
-    line(depth, head(p, values.size()) + " =");
+  void property(int depth, const SpuiProperty& p, const SpuiPropertyName& name,
+                const std::vector<SpuiReference>& values) {
+    line(depth, head(p, name, values.size()) + " =");
     for (const SpuiReference reference : values) {
       const std::ptrdiff_t at = file_.object_index(reference);
       if (at >= 0 && !shown_[static_cast<std::size_t>(at)] && depth < kDeepest) {
@@ -161,11 +170,11 @@ class Dumper {
     }
   }
 
-  void property(int depth, const SpuiProperty& p, const SpuiStructs& structs) {
-    line(depth, head(p, structs.items.size()) + " = (unknown field " + hex(structs.unknown) + ")");
+  void property(int depth, const SpuiProperty& p, const SpuiPropertyName& name, const SpuiStructs& structs) {
+    line(depth, head(p, name, structs.items.size()) + " = (unknown field " + hex(structs.unknown) + ")");
     for (std::size_t i = 0; i < structs.items.size(); ++i) {
       line(depth + 1, "struct " + std::to_string(i) + ":");
-      properties(depth + 2, structs.items[i].properties);
+      properties(depth + 2, structs.items[i].properties, name.struct_class);
     }
   }
 

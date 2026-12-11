@@ -12,7 +12,8 @@ namespace spode::formats {
 // written out beneath that property the first time it is reached; later
 // references name it by number. Objects that no root reaches, or that sit
 // more than 100 objects deep, come last.
-// Classes and properties are shown by ID. Text comes out as UTF-8.
+// Classes and properties are shown by the names in spui_names.hpp, or by ID
+// where that has none. Text comes out as UTF-8.
 std::string dump_spui(const SpuiFile& file);
 
 }  // namespace spode::formats
