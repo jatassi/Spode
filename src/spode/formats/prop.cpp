@@ -175,12 +175,16 @@ void put(Bytes& out, const PropBBox& value) {
 }
 
 template <std::size_t I = 0>
-PropValues read_values(Reader& in, std::size_t alternative, std::size_t count) {
+PropValues read_values(Reader& in, const TypeInfo& type, std::size_t count) {
   if constexpr (I < std::variant_size_v<PropValues>) {
-    if (alternative != I) return read_values<I + 1>(in, alternative, count);
+    if (type.alternative != I) return read_values<I + 1>(in, type, count);
     std::variant_alternative_t<I, PropValues> values;
-    // Every value takes at least one byte, which bounds the count before memory is set aside for it.
-    if (count > in.left()) throw FormatError("prop: an array declares more values than the file holds");
+    // A string takes at least its four-byte length and any other value its item size, which bounds the
+    // count before memory is set aside for it.
+    const bool is_string = type.type == PropType::String8 || type.type == PropType::String16;
+    if (count > in.left() / (is_string ? 4 : type.item_size)) {
+      throw FormatError("prop: an array declares more values than the file holds");
+    }
     values.reserve(count);
     for (std::size_t i = 0; i < count; ++i) {
       typename std::variant_alternative_t<I, PropValues>::value_type value{};
@@ -212,14 +216,14 @@ PropertyList read_prop(std::span<const std::uint8_t> file) {
       throw FormatError("prop: property type " + std::to_string(static_cast<unsigned>(property.type)) + " is not supported");
     }
     if (!property.is_array()) {
-      property.values = read_values(in, info->alternative, 1);
+      property.values = read_values(in, *info, 1);
       const auto padding = in.take(info->padding);
       property.padding.assign(padding.begin(), padding.end());
     } else {
       if ((property.flags & kNoValuesFlag) != 0) throw FormatError("prop: an array without values is not supported");
       const std::uint32_t items = in.big(4);
       if (in.big(4) != info->item_size) throw FormatError("prop: an array declares an unexpected item size");
-      property.values = read_values(in, info->alternative, items);
+      property.values = read_values(in, *info, items);
     }
     list.properties.push_back(std::move(property));
   }

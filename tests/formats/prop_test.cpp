@@ -99,6 +99,35 @@ void test_arrays() {
   p = round_trip(one({0, 0, 0, 5, 0, 0x09, 0, 0x9C, 0, 0, 0, 0, 0, 0, 0, 4}));  // empty
   CHECK(values<std::vector<std::int32_t>>(p) && values<std::vector<std::int32_t>>(p)->empty());
 
+  p = round_trip(one({0, 0, 0, 5, 0, 0x0A, 0, 0x20, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0, 1, 0xFF, 0, 0, 0}));  // flag 0x20 alone
+  CHECK(p.is_array() && values<std::vector<std::uint32_t>>(p) &&
+        *values<std::vector<std::uint32_t>>(p) == std::vector<std::uint32_t>({1, 0xFF000000u}));
+
+  p = round_trip(one(join({{0, 0, 0, 5, 0, 0x0D, 0, 0x1C, 0, 0, 0, 2, 0, 0, 0, 4}, kOneFloat, kOneFloat})));
+  CHECK(values<std::vector<float>>(p) && *values<std::vector<float>>(p) == std::vector<float>({1.0f, 1.0f}));
+
+  p = round_trip(one({0, 0, 0, 5, 0, 0x13, 0, 0x1C, 0, 0, 0, 2, 0, 0, 0, 16, 0, 0, 0, 1, 'a', 0, 0, 0, 0, 1, 'b', 0}));
+  CHECK(values<std::vector<std::u16string>>(p) &&
+        *values<std::vector<std::u16string>>(p) == std::vector<std::u16string>({u"a", u"b"}));
+
+  // Vectors and colors in an array are packed, with the item size their component count gives.
+  p = round_trip(one(join({{0, 0, 0, 5, 0, 0x30, 0, 0x1C, 0, 0, 0, 2, 0, 0, 0, 8}, kOneFloatLittle, kTwoFloatLittle,
+                           kTwoFloatLittle, kOneFloatLittle})));
+  CHECK(p.padding.empty() && values<std::vector<Vec2>>(p) &&
+        *values<std::vector<Vec2>>(p) == std::vector<Vec2>({{1.0f, 2.0f}, {2.0f, 1.0f}}));
+  for (const std::uint8_t type : {0x31, 0x32}) {
+    p = round_trip(one(join({{0, 0, 0, 5, 0, type, 0, 0x1C, 0, 0, 0, 2, 0, 0, 0, 12}, kOneFloatLittle, Bytes(8),
+                             Bytes(8), kTwoFloatLittle})));
+    CHECK(p.padding.empty() && values<std::vector<Vec3>>(p) &&
+          *values<std::vector<Vec3>>(p) == std::vector<Vec3>({{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 2.0f}}));
+  }
+  for (const std::uint8_t type : {0x33, 0x34}) {
+    p = round_trip(one(join({{0, 0, 0, 5, 0, type, 0, 0x1C, 0, 0, 0, 2, 0, 0, 0, 16}, kOneFloatLittle, Bytes(12),
+                             Bytes(12), kTwoFloatLittle})));
+    CHECK(values<std::vector<Vec4>>(p) &&
+          *values<std::vector<Vec4>>(p) == std::vector<Vec4>({{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 2.0f}}));
+  }
+
   p = round_trip(one({0, 0, 0, 5, 0, 0x12, 0, 0x30, 0, 0, 0, 2, 0, 0, 0, 16, 0, 0, 0, 1, 'a', 0, 0, 0, 0}));
   CHECK(values<std::vector<std::string>>(p) && *values<std::vector<std::string>>(p) == std::vector<std::string>({"a", ""}));
 
@@ -127,6 +156,23 @@ void test_arrays() {
         values<std::vector<PropBBox>>(p)->front().max[2] == 2.0f);
 }
 
+// Text, Transform and BBox as single values: the value alone, with no array header and no padding.
+void test_large_single_values() {
+  Bytes text = {0, 0, 0, 5, 0, 0x22, 0, 0, 0x0A, 0, 0, 0, 0x0B, 0, 0, 0, 'o', 0, 'k', 0};
+  text.resize(8 + 520);
+  Property p = round_trip(one(text));
+  CHECK(!p.is_array() && p.padding.empty() && values<std::vector<PropText>>(p) &&
+        *values<std::vector<PropText>>(p) == std::vector<PropText>({{10, 11, u"ok"}}));
+
+  p = round_trip(one(join({{0, 0, 0, 5, 0, 0x38, 0, 0, 4, 0, 1, 0}, Bytes(12), kTwoFloatLittle, Bytes(36)})));
+  CHECK(p.padding.empty() && values<std::vector<PropTransform>>(p) &&
+        values<std::vector<PropTransform>>(p)->size() == 1 && values<std::vector<PropTransform>>(p)->front().scale == 2.0f);
+
+  p = round_trip(one(join({{0, 0, 0, 5, 0, 0x39, 0, 0}, Bytes(20), kOneFloatLittle})));
+  CHECK(p.padding.empty() && values<std::vector<PropBBox>>(p) && values<std::vector<PropBBox>>(p)->size() == 1 &&
+        values<std::vector<PropBBox>>(p)->front().max[2] == 1.0f);
+}
+
 void test_lists() {
   CHECK(read_prop(Bytes{0, 0, 0, 0}).properties.empty());
   CHECK(write_prop(PropertyList{}) == Bytes({0, 0, 0, 0}));
@@ -148,6 +194,7 @@ void test_read_rejects_malformed_files() {
   CHECK_THROWS(read_prop(one({0, 0, 0, 1, 0, 0x20, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0})), FormatError);  // no padding
   CHECK_THROWS(read_prop(one({0, 0, 0, 1, 0, 0x09, 0, 0x1C, 0, 0, 0, 1, 0, 0, 0, 8, 0, 0, 0, 1})), FormatError);  // item size
   CHECK_THROWS(read_prop(one({0, 0, 0, 1, 0, 0x09, 0, 0x1C, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 4})), FormatError);  // array count
+  CHECK_THROWS(read_prop(one({0, 0, 0, 1, 0, 0x09, 0, 0x1C, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 2, 0})), FormatError);  // short array
   CHECK_THROWS(read_prop(one({0, 0, 0, 1, 0, 0x09, 0, 0x5C, 0, 0, 0, 0, 0, 0, 0, 4})), FormatError);  // the no-values flag
   CHECK_THROWS(read_prop(one({0, 0, 0, 1, 0, 0x13, 0, 0, 0x80, 0, 0, 1, 'a', 0})), FormatError);  // string length
   // A text with a unit after its terminator, and one with no terminator.
@@ -201,6 +248,7 @@ void test_write_rejects_unrepresentable_properties() {
 int main() {
   test_single_values();
   test_arrays();
+  test_large_single_values();
   test_lists();
   test_read_rejects_malformed_files();
   test_write_rejects_unrepresentable_properties();
