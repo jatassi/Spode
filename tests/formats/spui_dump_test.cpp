@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "check.hpp"
+#include "spode/formats/spui_names.hpp"
 
 using namespace spode::formats;
 
@@ -115,7 +116,7 @@ void test_tree() {
              "apart from the roots' trees: object 2: class 0x000000a2\n");
 }
 
-// A root that an earlier root reaches is written once, in that root's tree.
+// A root that an earlier root reaches is written once, in that root's tree, and still marked.
 void test_root_under_root() {
   SpuiFile file;
   file.objects.resize(2);
@@ -125,7 +126,60 @@ void test_root_under_root() {
              "images: 0, atlases: 0, hit masks: 0, objects: 2\n"
              "root object 0: class 0x00000000\n"
              "  0x00000001 reference =\n"
-             "    object 1: class 0x00000000\n");
+             "    root object 1: class 0x00000000\n");
+}
+
+// Classes and properties that SporeModder FX names are shown by name: a property of the class itself,
+// one of the class it builds on, one of a structure, and one the class does not have.
+void test_names() {
+  SpuiFile file;
+  file.objects.resize(2);
+  file.objects[0].class_id = 0xEEEFE2C3;
+  file.objects[0].root = true;
+  file.objects[0].properties = {{0xEEC1D002, std::vector<std::uint32_t>{1}},
+                                {0xEEC1B001, std::vector<std::uint32_t>{2}},
+                                {0xEEC1D006, SpuiStructs{0x32, {SpuiStruct{{{1, std::vector<float>{3}},
+                                                                            {99, std::vector<float>{4}}}}}}},
+                                {0xDEADBEEF, std::vector<std::uint32_t>{5}},
+                                {0xEEC1B00B, References{{1}}}};
+  file.objects[1].class_id = 0x4EC1B8D8;
+  file.objects[1].properties = {{0xEEC1B006, std::vector<std::uint32_t>{6}},
+                                // A structure property the class is not known to have: its values' properties stay IDs.
+                                {0x12345678, SpuiStructs{0, {SpuiStruct{{{1, std::vector<float>{7}}}}}}}};
+  check_dump(file,
+             "images: 0, atlases: 0, hit masks: 0, objects: 2\n"
+             "root object 0: Button\n"
+             "  ButtonFlags uint32 = 0x00000001\n"
+             "  ControlID uint32 = 0x00000002\n"
+             "  CaptionBorder struct = (unknown field 0x00000032)\n"
+             "    struct 0:\n"
+             "      Left float = 3\n"
+             "      0x00000063 float = 4\n"
+             "  0xdeadbeef uint32 = 0x00000005\n"
+             "  Children reference =\n"
+             "    object 1: Window\n"
+             "      FillColor uint32 = 0x00000006\n"
+             "      0x12345678 struct = (unknown field 0x00000000)\n"
+             "        struct 0:\n"
+             "          0x00000001 float = 7\n");
+}
+
+// Where classes share an ID, the one objects really have is the last that is not abstract: "Window"
+// and not the "WindowBase" it builds on, "Outlined Text" and not the class listed before it with the
+// same ID. ID 0 marks rows that are not classes of objects.
+void test_class_lookup() {
+  CHECK(spui_find_class(0x4EC1B8D8) >= 0 && spui_class_name(spui_find_class(0x4EC1B8D8)) == std::string("Window"));
+  CHECK(spui_find_class(0x039A721C) >= 0 &&
+        spui_class_name(spui_find_class(0x039A721C)) == std::string("Outlined Text"));
+  CHECK(spui_find_class(0) == -1 && spui_find_class(0x12345678) == -1);
+  CHECK(spui_find_property(-1, 0xEEC1B001).name == nullptr);
+  // Where a class lists a property ID twice, the last use counts: in a text edit box this ID is the
+  // "BorderWidth" structure, not the plain "Borders" listed before it.
+  const SpuiPropertyName border = spui_find_property(spui_find_class(0x6F42B4F0), 0x0FF11732);
+  CHECK(border.name != nullptr && border.name == std::string("BorderWidth"));
+  CHECK(border.struct_class >= 0 && spui_find_property(border.struct_class, 1).name == std::string("Left"));
+  const SpuiPropertyName fill = spui_find_property(spui_find_class(0x0F0B8B73), 0xEEC1B006);
+  CHECK(fill.name != nullptr && fill.name == std::string("BackgroundColor"));
 }
 
 // Each object refers to the next. The dump must come back, with every object in it once.
@@ -153,6 +207,8 @@ int main() {
   test_values();
   test_tree();
   test_root_under_root();
+  test_names();
+  test_class_lookup();
   test_long_chain();
   return check_result();
 }

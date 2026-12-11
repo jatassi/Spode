@@ -10,6 +10,7 @@ add_library(spode_core STATIC
   spode/formats/shader_package.cpp
   spode/formats/spui.cpp
   spode/formats/spui_dump.cpp
+  spode/formats/spui_names.cpp
   spode/formats/zlib_stream.cpp
   spode/version.cpp)
 target_sources(spode_core PRIVATE spode/formats/rw4.cpp spode/formats/rw4_objects.cpp)
