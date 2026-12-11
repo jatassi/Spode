@@ -11,6 +11,11 @@ endforeach()
 add_test(NAME app_runs COMMAND spode --version)
 set_tests_properties(app_runs PROPERTIES PASS_REGULAR_EXPRESSION "^Spode ${PROJECT_VERSION}\n$")
 
+# Apart from the list above, which every new format changes, so that pull requests in flight do not collide on it.
+add_executable(spode_spui_test formats/spui_test.cpp)
+target_link_libraries(spode_spui_test PRIVATE spode_core spode_warnings)
+add_test(NAME spui COMMAND spode_spui_test)
+
 # Proves the pull request guard rejects EA files. It runs the guard from this
 # checkout against throwaway repositories; it does not replace the guard workflow.
 find_package(Python3 COMPONENTS Interpreter)
