@@ -1,0 +1,34 @@
+# Pass marks for judge layer 3 (harness/compare): how different a frame may
+# look and a recording may sound and still pass. Read by
+# harness/compare/thresholds.h, which documents the format. Changing this
+# file needs the operator's approval.
+#
+# PROVISIONAL. These marks were set on drawn images and generated sounds, not
+# on the game: no golden holds frames or audio yet. Each sits at the
+# geometric middle between the highest score of the known small changes and
+# the lowest score of the known large changes in the tests. Revisit them
+# when two recordings of the same oracle run can be compared.
+
+# Images: FLIP error, 0 (same) to 1.
+# Viewer: FLIP's default, a 3840-pixel, 0.7 m wide screen seen from 0.7 m.
+image.pixels_per_degree 67.020643
+image.tile 16
+# Small changes reach 0.039 (every byte one step brighter); the large
+# changes that cover the frame start at 0.42. A large change in a small
+# area can have a low mean; the tile mark is the one that catches it.
+image.mean_max 0.06
+# Small changes reach 0.046; large changes start at 0.136 (a 20-pixel disk
+# recolored).
+image.worst_tile_max 0.08
+
+# Audio: STFT distance, 0 (same) to 1.
+audio.window 1024
+audio.hop 256
+audio.floor_db -80
+audio.quiet_db 0.25
+# Small changes reach 0.0036 (1% quieter); large changes start at 0.031 (a
+# 40-sample click).
+audio.mean_max 0.01
+# Small changes reach 0.0043 (one sample late); large changes start at 0.088
+# (a note missing over quiet noise).
+audio.worst_frame_max 0.02
