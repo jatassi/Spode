@@ -56,7 +56,7 @@ assert own == expected, {hex(a): own.get(a) for a in own.keys() ^ expected.keys(
 wider, _ = tool.creator_code(graph, seeds, gap=2)
 assert wider.keys() - own.keys() == set(WIDE_GAP[1:3]), wider.keys() - own.keys()
 
-depth = tool.reach(graph, own)
+depth = tool.reach(graph, own, creator_tables)
 needs = {a: d for a, d in depth.items() if a not in own}
 # OTHER is in a creator table, so the creator leads to it. Library code is not entered.
 assert needs == {SHARED: 1, FROM_DATA: 1, OTHER: 1, SHARED_LEAF: 2}, needs
@@ -128,6 +128,12 @@ assert tables_case({A: "Editors::X::A"}, {U: {D}}, loads={A: {U}}, unowned={U})[
 # A function in a creator table and in another table is not the creator's alone.
 own, found = tables_case(seed_names, {T: {A, B, D}, U: {D}})
 assert found == {T: "seeds"} and D not in own
+# What a creator table holds is needed even when no creator code loads the table.
+lone = tool.Graph({n * 0x1000: 32 for n in range(1, 10)}, {**seed_names, C: "App::Y::C"}, {0x7000: "zlib"},
+                  {C: {E}, D: {0x6000}}, {C: {T}}, {T: {A, B, C, D, 0x7000}, U: {D}}, set())
+own, found = tool.creator_code(lone, {A, B}, gap=0)
+assert own == {A: "seed", B: "seed"} and found == {T: "seeds"}
+assert tool.reach(lone, own, found) == {A: 0, B: 0, C: 1, D: 1, E: 2, 0x6000: 2}
 # Library code and functions with another name do not become loaders or `only`.
 own, _ = tables_case({**seed_names, C: "App::Y::C"}, {T: {A, B}}, loads={C: {T}, D: {T}, E: {T}},
                      leads={A: {0x6000, 0x7000}}, library={D: "zlib", 0x6000: "zlib"})

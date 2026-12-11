@@ -19,7 +19,8 @@ the table). A function becomes creator code by one of these, repeated until noth
           only creator code loads it, it holds no other named function longer than STUB bytes
           and nothing without an owner refers to it.
   only    Every call to it and every use of its address comes from creator code, every table
-          that holds it is a creator table, there is at least one such lead, and nothing
+          that holds it is a creator table (a place in one counts as a lead), there is at
+          least one such lead, and nothing
           without an owner leads to it (data outside the tables, an exception-handling piece,
           code outside a function). It is neither library code nor a function with another
           name longer than STUB bytes.
@@ -28,7 +29,8 @@ the table). A function becomes creator code by one of these, repeated until noth
           linker keeps an object file's functions together. Functions found by `only` do not
           bound a gap.
 
-Everything else that creator code leads to, at any distance, is tagged `needs`. Library code is
+Everything else that creator code leads to, at any distance, is tagged `needs`, and so is
+everything else in a creator table, even when no creator code loads that table. Library code is
 not followed. Each tagged function gets a place in the dependency order: 0 for a function that
 leads to no other tagged function, otherwise one more than the highest place it leads to.
 Functions that lead to each other in a cycle share a place. A unit is a run of tagged functions
@@ -122,10 +124,18 @@ def creator_code(g, seeds, gap):
     return own, tables
 
 
-def reach(g, own):
-    """Returns {function: distance in leads from creator code}; library code is not entered."""
+def reach(g, own, tables):
+    """Returns {function: distance in leads from creator code}; library code is not entered.
+
+    A creator table is the creator's whoever loads it, so its functions are at distance 1.
+    """
     depth = dict.fromkeys(own, 0)
     frontier = list(own)
+    for t in sorted(tables):
+        for b in sorted(g.tables[t]):
+            if b not in depth and b not in g.library:
+                depth[b] = 1
+                frontier.append(b)
     while frontier:
         following = []
         for a in frontier:
@@ -270,7 +280,7 @@ def main():
         return holdout(g, seeds, args.gap)
 
     own, tables = creator_code(g, seeds, args.gap)
-    depth = reach(g, own)
+    depth = reach(g, own, tables)
     place = places(g, depth.keys())
     unit = units(g, place, args.run)
 
