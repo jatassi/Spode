@@ -34,7 +34,7 @@ void test_vertex_shader() {
       dcl(dst(R::kOutput, 0), 0),           // dcl_position o0
       dcl(dst(R::kOutput, 1, 0x3), 5, 2),   // dcl_texcoord2 o1.xy
       dcl(dst(R::kOutput, 2), 10, 1),       // dcl_color1 o2
-      def(4, 1.0f, -0.5f, 0.1f, 16777216.0f),
+      def(4, 1.0f, -0.5f, 0.1f, 3.402823466e+38f),  // the last is the largest float
       op(Opcode::kDefI, {dst(R::kConstInt, 0), 3, 2, 4, 0}),
       op(Opcode::kDp4, {dst(R::kOutput, 0, 0x1), src(R::kInput, 0), src(R::kConst, 8)}),
       op(Opcode::kMovA, {dst(R::kAddressOrTexture, 0, 0x1), src(R::kInput, 3, kW)}),
@@ -51,7 +51,6 @@ void test_vertex_shader() {
       op(Opcode::kMov, {dst(R::kOutput, 1, 0x3), src(R::kInput, 3, swizzle(1, 0, 0, 0))}),
   }));
   check_text(t, R"(@group(0) @binding(0) var<uniform> constants: array<vec4f, 256>;
-const c4 = vec4f(1.0, -0.5, 0.100000001, 16777216.0);
 
 struct Input {
   @location(0) v0: vec4f,
@@ -69,6 +68,7 @@ struct Output {
   var o2: vec4f;
   var r0: vec4f;
   var a0: vec4i;
+  let c4 = vec4f(1.0, -0.5, 0.100000001, 3.4028234663852886e+38);
   o0 = select(o0, vec4f(dot(input.v0, constants[8])), vec4<bool>(true, false, false, false));
   a0 = select(a0, vec4i(round(input.v3.wwww)), vec4<bool>(true, false, false, false));
   r0 = constants[a0.x + 20];

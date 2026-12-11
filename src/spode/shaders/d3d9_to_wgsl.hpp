@@ -17,8 +17,10 @@ namespace spode::shaders {
 // - The float constants c0, c1, ... that the program sets are one uniform,
 //   `constants`, an array of vec4f: 256 at @group(0) @binding(0) for a vertex
 //   shader and 224 at @group(0) @binding(1) for a pixel shader. A constant the
-//   shader defines itself is a `const` and never read from the uniform, except
-//   by an instruction that picks the constant at run time (c[a0.x + n]).
+//   shader defines itself is a value in `main` and never read from the
+//   uniform, except by an instruction that picks the constant at run time
+//   (c[a0.x + n]). Direct3D lets the shader's own value win there too, so the
+//   caller has to put the values a shader defines into the uniform as well.
 // - Sampler sN of a pixel shader is a texture `tN` at @group(1) @binding(2N)
 //   and a sampler `sN` at @group(1) @binding(2N + 1).
 // - Input vN of a vertex shader is at @location(N), as a vec4f.
@@ -33,8 +35,14 @@ namespace spode::shaders {
 //   before model 3.
 // - The colors a vertex shader before model 3 writes are clamped to 0..1,
 //   as Direct3D's documentation says of them.
-// - rcp of 0, rsq of 0 and nrm of a zero vector give what WGSL gives for a
-//   division by zero, not Direct3D's largest float.
+// - rcp of 0, rsq of 0, log of 0 and nrm of a zero vector give what WGSL
+//   gives for them, not what Direct3D gives (its largest float for the first
+//   two and the last).
+// - texkill discards the pixel if any of the four components is negative.
+//   Direct3D's reference describes the first three; four is what a compiled
+//   clip() relies on from model 2 on. Not checked against the game.
+// - WebGPU refuses a pipeline whose pixel shader reads a value the vertex
+//   shader does not pass on. Direct3D 9 draws with it.
 // - Direct3D 9 puts pixel centers on whole numbers and WebGPU half way
 //   between: the translation does not shift positions by that half pixel.
 // - Partial precision and centroid sampling are ignored.
@@ -74,7 +82,7 @@ class TranslateError : public std::runtime_error {
 // break, predicates, bool and non-literal integer constants, the texture
 // instructions other than texld and projected texld, volume textures, textures
 // in a vertex shader, several render targets, a depth output, fog and point
-// size outputs, vPos and vFace.
+// size outputs, vPos and vFace, and a register declared with two usages.
 Translation translate_to_wgsl(const Shader& shader);
 
 }  // namespace spode::shaders

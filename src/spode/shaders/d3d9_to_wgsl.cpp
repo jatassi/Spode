@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -18,8 +20,14 @@ std::string number(unsigned value) { return std::to_string(value); }
 // A float as a WGSL literal that reads back as the same float.
 std::string literal(float value) {
   if (!std::isfinite(value)) fail("a constant that is not a finite number");
+  // Nine digits tell floats apart, but can round the largest ones up past what a float holds,
+  // which WGSL rejects; seventeen digits give the float's own value.
   char text[32];
-  std::snprintf(text, sizeof text, "%.9g", static_cast<double>(value));
+  for (const int digits : {9, 17}) {
+    std::snprintf(text, sizeof text, "%.*g", digits, static_cast<double>(value));
+    const double read_back = std::strtod(text, nullptr);
+    if (std::abs(read_back) <= std::numeric_limits<float>::max() && static_cast<float>(read_back) == value) break;
+  }
   std::string out = text;
   if (out.find_first_of(".en") == std::string::npos) out += ".0";
   return out;
@@ -70,6 +78,7 @@ class Translator {
 
   void add_link(const std::string& name, Usage usage, unsigned index) {
     const unsigned location = link_location(usage, index);
+    if (name == position_ || is_link(name)) fail("a register with two usages");
     if (!links_.emplace(location, Link{name, usage, static_cast<std::uint8_t>(index)}).second) {
       fail("two registers have the same usage");
     }
@@ -80,7 +89,8 @@ class Translator {
     const std::string n = number(reg.number);
     if (reg.type == RegisterType::kSampler) {
       if (vertex_) fail("a texture in a vertex shader");
-      if (d.sampler_type != SamplerType::k2d && d.sampler_type != SamplerType::kCube) fail("a volume texture");
+      if (d.sampler_type == SamplerType::kVolume) fail("a volume texture");
+      if (d.sampler_type == SamplerType::kNone) fail("a sampler without a texture type");
       if (reg.number > 15) fail("sampler " + n);
       textures_[reg.number] = d.sampler_type;
     } else if (vertex_ && reg.type == RegisterType::kInput) {
@@ -89,6 +99,7 @@ class Translator {
     } else if (vertex_ && reg.type == RegisterType::kOutput && shader_.major >= 3) {
       if (d.usage == Usage::kPosition && d.usage_index == 0) {
         if (!position_.empty()) fail("two registers have the same usage");
+        if (is_link("o" + n)) fail("a register with two usages");
         position_ = "o" + n;
       } else {
         add_link("o" + n, d.usage, d.usage_index);
@@ -165,7 +176,7 @@ class Translator {
         if (!is_link("t" + n)) fail("input t" + n + " is not declared");
         return "input.t" + n;
       case RegisterType::kColorOut:
-        if (!writing) break;
+        if (!writing || vertex_) break;
         if (reg.number != 0) fail("more than one render target");
         return "oC0";
       case RegisterType::kDepthOut: fail("a depth output");
@@ -235,9 +246,10 @@ class Translator {
   void line(const std::string& text) { body_ << std::string(2 * depth_, ' ') << text << '\n'; }
 
   // Writes a vec4 expression to the instruction's destination, under its write mask.
-  void store(const Destination& d, std::string value) {
+  void store(const Destination& d, std::string value, bool mova = false) {
     const std::string name = register_name(d.reg, true);
     if (name == "a0") {
+      if (!mova || d.saturate) fail("a write to a0 other than by a plain mova");
       value = "vec4i(round(" + value + "))";
     } else if (d.saturate) {
       value = "saturate(" + value + ")";
@@ -322,12 +334,11 @@ class Translator {
       case Opcode::kNop: return;
       case Opcode::kMov:
         expect(1);
-        if (in.destination->reg.type == RegisterType::kAddressOrTexture) fail("mov to a0");
         return store(*in.destination, s(0));
       case Opcode::kMovA:
         expect(1);
         if (!vertex_ || in.destination->reg != Register{RegisterType::kAddressOrTexture, 0}) fail("mova to a register other than a0");
-        return store(*in.destination, s(0));
+        return store(*in.destination, s(0), true);
       case Opcode::kAdd: expect(2); return store(*in.destination, s(0) + " + " + s(1));
       case Opcode::kSub: expect(2); return store(*in.destination, s(0) + " - " + s(1));
       case Opcode::kMul: expect(2); return store(*in.destination, s(0) + " * " + s(1));
@@ -379,12 +390,16 @@ class Translator {
         return;
       case Opcode::kElse:
         expect(0, false);
-        if (blocks_.empty() || blocks_.back() != Opcode::kIfC) fail("else outside an if");
+        if (blocks_.empty() || blocks_.back() != Opcode::kIfC) fail("else outside an if, or a second else");
+        blocks_.back() = Opcode::kElse;
         --depth_;
         line("} else {");
         ++depth_;
         return;
-      case Opcode::kEndIf: expect(0, false); return close(Opcode::kIfC);
+      case Opcode::kEndIf:
+        expect(0, false);
+        if (!blocks_.empty() && blocks_.back() == Opcode::kElse) blocks_.back() = Opcode::kIfC;
+        return close(Opcode::kIfC);
       case Opcode::kRep: expect(1, false); return open_loop(in);
       case Opcode::kLoop: expect(2, false); return open_loop(in);
       case Opcode::kEndRep: expect(0, false); return close(Opcode::kRep);
@@ -411,10 +426,6 @@ class Translator {
           << (type == SamplerType::kCube ? "texture_cube<f32>" : "texture_2d<f32>") << ";\n"
           << "@group(1) @binding(" << 2 * n + 1 << ") var s" << n << ": sampler;\n";
       result.textures.push_back({n, type});
-    }
-    for (const auto& [n, value] : float_constants_) {
-      out << "const c" << n << " = vec4f(" << literal(value[0]) << ", " << literal(value[1]) << ", " << literal(value[2])
-          << ", " << literal(value[3]) << ");\n";
     }
     if (uses_lit_) {
       out << "\nfn d3d_lit(s: vec4f) -> vec4f {\n"
@@ -457,6 +468,12 @@ class Translator {
     }
     for (const std::uint16_t n : temps_) out << "  var r" << n << ": vec4f;\n";
     if (uses_a0_) out << "  var a0: vec4i;\n";
+    // Values and not `const`, so that WGSL computes with them when the shader runs, as Direct3D does,
+    // and does not refuse a shader for what a computation on constants alone comes to.
+    for (const auto& [n, value] : float_constants_) {
+      out << "  let c" << n << " = vec4f(" << literal(value[0]) << ", " << literal(value[1]) << ", " << literal(value[2])
+          << ", " << literal(value[3]) << ");\n";
+    }
     out << body_.str() << "  return " << returned << ";\n}\n";
     result.wgsl = out.str();
     return result;
@@ -480,7 +497,7 @@ class Translator {
   bool uses_a0_ = false, uses_constants_ = false, uses_lit_ = false, samples_ = false;
   std::ostringstream body_;
   int depth_ = 1;
-  std::vector<Opcode> blocks_;             // the open if, rep and loop blocks
+  std::vector<Opcode> blocks_;             // the open if (kElse once its else has come), rep and loop blocks
   std::vector<std::string> loop_counters_; // the aL variable of each open loop
   std::vector<std::string> loop_steps_;    // what each open rep or loop runs at its end
   unsigned loop_count_ = 0;
