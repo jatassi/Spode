@@ -20,12 +20,15 @@ adds two kinds of evidence to `functions.library_evidence`:
              - is also a lead of a function that already has this library's tag (the game's
                operator new and delete, for example);
              - is called and held only by this library's functions (see `callers`); or
-             - has only leads that are fine by the lines above, or that go to one more function
-               of which that is true (HELPERS levels). These are inline functions from the
-               library's headers whose one kept copy the linker put among the game's code.
+             - has only leads that are fine by the lines above (a helper; HELPERS is how many
+               levels of them are allowed). On Havok these are a handful of small functions
+               among the game's code that Havok and the game both call. They are taken to be
+               inline functions from Havok's headers whose one kept copy the linker put there;
+               that is an inference, and most of the span tags depend on it (see the note).
   callers  Every lead to the function comes from functions of the library, at least one does,
-           and no table in the data lists it. Only this library uses it, so it is the library's
-           code wherever it sits. Such a function does not bound a gap.
+           and nothing without an owner leads to it: no table in the data, no
+           exception-handling piece and no code outside a function. Only this library uses it,
+           so it is the library's code wherever it sits. Such a function does not bound a gap.
 
 Held addresses come from the executable's relocation table, which lists every absolute address
 in the code. Nothing here reads a name, address or number from any other project.
@@ -85,19 +88,22 @@ def main():
                " where library = ? and library_evidence in ('span', 'callers')", (lib,))
     tag = dict(db.execute("select address, library from functions where kind='function' and library is not null"))
 
+    # A lead from an ordinary function goes in `leads`. A lead from anywhere else (data, an
+    # exception-handling piece, code that belongs to no function) has no owner to judge, so its
+    # target goes in `unowned` and the callers rule leaves it alone.
     leads = collections.defaultdict(set)
+    unowned = set()
     for a, b in db.execute("select caller, callee from calls"):
-        leads[a].add(b)
-    in_table = set()
+        (leads[a] if a in ordinary else unowned).add(b)
     for where, value in relocations(exe):
         if value not in ordinary:
             continue
         i = bisect.bisect_right(every, where) - 1
-        if i >= 0 and where < every[i] + size[every[i]]:
+        if i >= 0 and where < every[i] + size[every[i]] and every[i] in ordinary:
             leads[every[i]].add(value)
         else:
-            in_table.add(value)         # in data, or in code that belongs to no function
-    leads = {a: {b for b in bs if b in ordinary and b != a} for a, bs in leads.items() if a in ordinary}
+            unowned.add(value)
+    leads = {a: {b for b in bs if b in ordinary and b != a} for a, bs in leads.items()}
     led_by = collections.defaultdict(set)
     for a, bs in leads.items():
         for b in bs:
@@ -114,7 +120,7 @@ def main():
         stack = list(mine)
         while stack:
             for b in leads.get(stack.pop(), ()):
-                if b not in tag and b not in in_table and led_by[b] <= mine:
+                if b not in tag and b not in unowned and led_by[b] <= mine:
                     tag[b], why[b] = lib, "callers"
                     mine.add(b)
                     stack.append(b)

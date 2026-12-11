@@ -1,11 +1,11 @@
 # T5: Library code set aside
 
-**Result: 4,409 of the 89,688 ordinary functions in the work-graph database are tagged as library
-code, and a view named `work_functions` lists the 85,279 that remain.** The tags are cautious:
+**Result: 4,408 of the 89,688 ordinary functions in the work-graph database are tagged as library
+code, and a view named `work_functions` lists the 85,280 that remain.** The tags are cautious:
 they claim a function only on evidence from our own copy, so they miss library code more often
 than they claim game code. T5 tagged 3,208 on the operator's PC on 2026-12-11, on the database
 from [ghidra-export.md](ghidra-export.md). T19 finished Havok the same day in a cloud session,
-which added 1,201 (see [Havok, finished](#havok-finished)). The other libraries still have
+which added 1,200 (see [Havok, finished](#havok-finished)). The other libraries still have
 untagged functions inside their address spans.
 
 ## What was confirmed on our copy
@@ -50,8 +50,8 @@ executable.
 
 5. **Span.** It lies in a gap between two tagged Havok functions, and nothing in the gap speaks
    against it.
-6. **Callers.** Every call to it and every use of its address comes from Havok functions, and no
-   table lists it.
+6. **Callers.** Every call to it and every use of its address comes from Havok functions, and
+   none comes from a table, an exception-handling piece or code outside a function.
 
 The rules repeat until nothing changes. Run-time helpers are tagged by name only and nothing
 spreads from them. They are the functions that Ghidra's analysis named with the compiler's `__`
@@ -59,12 +59,12 @@ or backtick prefix, plus `_atexit` and `_onexit`.
 
 ## What was tagged
 
-The Havok row is as T19 left it. Of its functions, 1,147 came by the span rule and 54 by the
+The Havok row is as T19 left it. Of its functions, 1,147 came by the span rule and 53 by the
 callers rule; T5's four rules found the 1,178 in the middle columns.
 
 | Library | Functions | Bytes | By signature | Reached | By table | Between | Calls to untagged code | Span |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Havok | 2,379 | 711,703 | 208 | 777 | 46 | 147 | 59 | 757 KB |
+| Havok | 2,378 | 711,696 | 208 | 777 | 46 | 147 | 61 | 757 KB |
 | OpenSSL | 1,298 | 309,514 | 247 | 667 | 26 | 358 | 0 | 437 KB |
 | EAText | 265 | 52,774 | 8 | 220 | 2 | 35 | 195 | 151 KB |
 | libpng | 216 | 80,720 | 15 | 156 | 0 | 45 | 0 | 91 KB |
@@ -73,17 +73,17 @@ callers rule; T5's four rules found the 1,178 in the middle columns.
 | Compiler run-time | 31 | 3,050 | 31 | 0 | 0 | 0 | 7 | scattered |
 | libjpeg | 30 | 3,798 | 2 | 28 | 0 | 0 | 2 | 72 KB |
 | zlib | 5 | 7,862 | 2 | 2 | 0 | 1 | 0 | 7 KB |
-| **Total** | **4,409** | **1,225,164** | 524 | 1,957 | 97 | 630 | 271 | |
+| **Total** | **4,408** | **1,225,157** | 524 | 1,957 | 97 | 630 | 273 | |
 
-That is 4.9% of the ordinary functions and 7.9% of their bytes. The work graph keeps 85,279
-functions and 14,350,511 bytes.
+That is 4.9% of the ordinary functions and 7.9% of their bytes. The work graph keeps 85,280
+functions and 14,350,518 bytes.
 
 "Calls to untagged code" counts pairs of caller and callee where a library's function calls code
 that no library claims. "Span" is the distance from the first to the last function of the
 library's main group.
 For OpenSSL, libpng, expat and zlib it is zero, which is what a self-contained library looks like.
-Havok's 59 go to the game's memory operators and to inline functions from Havok's headers whose
-kept copy sits among the game's code. EAText's 195 go to other EA code it is built on, such as
+Havok's 61 go to the game's memory operators and to a few small functions among the game's code
+that Havok and the game both call (see the helper clause below). EAText's 195 go to other EA code it is built on, such as
 memory allocators.
 
 ## Havok, finished
@@ -103,28 +103,42 @@ Havok functions is Havok's unless something in it says otherwise.
   Spore-ModAPI symbol map and is longer than 16 bytes, or calls or holds the address of code that
   Havok should not know. Havok may know: tagged code of any library, other gaps that survive
   (gaps are judged together, because their functions call each other), anything a tagged Havok
-  function already calls, functions of at most 16 bytes, and a function whose own calls all pass
-  these tests. That last case is an inline function from Havok's headers whose one kept copy the
-  linker put among the game's code.
-- **Callers.** A function that only Havok functions call or point at, and that no table lists,
-  is Havok's wherever it sits. This found most of the second block and a few of those inline
-  functions. A function tagged this way does not bound a gap.
+  function already calls, functions of at most 16 bytes, and a helper: a function whose own
+  calls all pass these tests, one level deep.
+- **Callers.** A function that only Havok functions call or point at is Havok's wherever it
+  sits. A function is left alone if a table in the data lists it, or if an exception-handling
+  piece or code outside any function leads to it, because those leads have no owner to judge.
+  This found 41 functions of the second block, 8 small ones at the very end of the code whose
+  addresses only Havok's initializers hold, and 4 among the game's code. A function tagged this
+  way does not bound a gap.
+
+**The helper clause carries most of the result.** A handful of small functions among the game's
+code are called by Havok functions and by untagged functions alike. Without the clause each one
+is an objection: the tool then tags 233 functions by span instead of 1,147, refuses 22 gaps
+instead of one, and Havok ends at 1,450 functions. With it those callees pass, most of them
+because they call nothing at all. The ones that were disassembled copy small arrays of floats or
+handle an array's size-and-flags word, which is what inline functions from Havok's headers look
+like when the linker keeps one copy and that copy came from a game object file. That reading is
+an inference and was not checked for every one of them. What supports the result without it is
+that T5's 977 tags run from one end of the main block to the other, and the two checks below.
 
 Held addresses come from the executable's relocation table, so this step needs the executable
 and the database, and not the Ghidra project. It ran in a cloud session.
 
 | | T5 | T19 |
 | --- | ---: | ---: |
-| Havok functions tagged | 1,178 | 2,379 |
-| Havok bytes tagged | 335,747 | 711,703 |
+| Havok functions tagged | 1,178 | 2,378 |
+| Havok bytes tagged | 335,747 | 711,696 |
 | Tagged in the main block of 2,123 | 977 | 2,116 |
 | Tagged in the second block of 48 | 0 | 41 |
-| Functions left in `work_functions` | 86,480 | 85,279 |
+| Functions left in `work_functions` | 86,480 | 85,280 |
 
 Two checks use evidence that the rules do not:
 
 - **Havok's own class registry.** The data holds 74 records of a Havok class name, a function
-  and a virtual table. Of the 298 distinct functions longer than 16 bytes in those tables, T5
+  and a virtual table. A table was read from its first slot until a slot that is not a function
+  or the start of the next table in the database, so the count depends on where tables end. Of
+  the 298 distinct functions longer than 16 bytes in those tables, T5
   had tagged 116 and 293 are tagged now. Three of the other five are in or just past the second block, where
   the callers rule does not take a function that a table lists, and two are among the game's
   code. All 74 of the records' functions are tagged now; T5 had 26. No function in these tables
@@ -160,14 +174,20 @@ The tagged database is the release asset `spore-graph-v3` in the private reposit
   3,177 tagged, but that count took in 854 functions of the initializer area as Havok's group,
   so it overstated the gap. The span rule has not been run or checked on the other libraries.
 - **What is left of Havok.** Seven functions at the two ends of the main block, where no tagged
-  function bounds them. Seven functions of the second block and one just past it; three of the
+  function bounds them. They are counted in the block's 2,123 because they sit between the last
+  function with game text and the first of another library, and tagged Havok functions call two
+  of them, but nothing proves the other five. Seven functions of the second block and one just past it; three of the
   eight are in class tables. Any
   Havok initializers inside the refused gap; they are a few bytes each.
 - **The span rule trusts the linker and its bounds.** A wrong tag from T5 at the edge of Havok
   would let a gap reach into a neighbor. The objections guard against that, but they see only
   direct calls and held addresses. A jump to another function at the end of a function is not
   an edge in the database unless Ghidra recorded it as a call, so game code that reaches its
-  callees only that way would not object.
+  callees only that way would not object, and the callers rule does not see such a jump either.
+  The leads of a gap function's exception-handling pieces are not looked at.
+- **Three of T5's Havok tags lie past the main block,** among RenderWare audio's functions (two
+  by table, one reached). They bound no gap, because tagged functions of that library sit
+  between, but they are probably wrong and are the kind of tag the point above is about.
 - **The 64 KB limit chains.** It is measured from any function the library already has, not
   from a signature, so a library can grow outward in steps. The span column shows how far each
   one went. Havok needs this, because its signature functions are sparse. Where a library calls
