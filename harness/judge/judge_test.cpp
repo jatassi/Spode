@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -292,18 +293,101 @@ static void test_runs_that_cannot_be_compared() {
     CHECK(!r.error.empty() && r.exit_code() == 2);
 }
 
+static std::string text(const Golden& g, const Golden& c) {
+    std::ostringstream out;
+    print(compare(g, c), out);
+    return out.str();
+}
+
+static bool has_line(const std::string& report, const std::string& line) {
+    return ("\n" + report).find("\n" + line + "\n") != std::string::npos;
+}
+
+static void test_report_verdicts() {
+    const Golden g = base_golden();
+    {
+        // Commands differ first, state later, calls at yet another tick.
+        Golden c = g;
+        c.ticks[1].frame->call_hash += 1;
+        c.ticks[4].state[1] += 1;
+        c.ticks[2].calls[0].input[0] ^= 1;
+        const std::string s = text(g, c);
+        CHECK(has_line(s, "state: first difference at tick 4: \"world\" (hash 1) golden 0x00000000000000cc "
+                          "candidate 0x00000000000000cd"));
+        CHECK(has_line(s, "commands: first difference at tick 1: call_hash golden 0x0000000000002001 "
+                          "candidate 0x0000000000002002"));
+        CHECK(has_line(s, "calls: first difference at tick 2, call 0: \"gamma\" input differs at byte 0 "
+                          "(golden 3 bytes, candidate 3 bytes)"));
+        CHECK(s.ends_with("\nverdict: diverged, first at tick 1\n"));
+    }
+    {
+        Golden c = g;
+        c.ticks[5].calls[2].output.push_back(1);  // tick 5 calls gamma, alpha, beta
+        CHECK(text(g, c) ==
+              "state: match\ncommands: match\n"
+              "calls: first difference at tick 5, call 2: \"beta\" output differs at byte 4 (golden 4 bytes, "
+              "candidate 5 bytes)\n"
+              "verdict: diverged, in function records only\n");
+    }
+    {
+        Golden c = g;
+        c.state_names.clear();
+        for (auto& tick : c.ticks) tick.state.clear(), tick.calls.clear();
+        CHECK(text(g, c) ==
+              "state: skipped, not recorded on both sides\ncommands: match\n"
+              "calls: skipped, not recorded on both sides\nverdict: match\n");
+        for (auto& tick : c.ticks) tick.frame.reset();
+        CHECK(text(g, c) ==
+              "state: skipped, not recorded on both sides\ncommands: skipped, not recorded on both sides\n"
+              "calls: skipped, not recorded on both sides\n"
+              "verdict: nothing to compare, no layer is recorded on both sides\n");
+    }
+    {
+        Golden c = g;
+        c.tape = tape_with_ticks(kTicks, 8);
+        CHECK(text(g, c) == "error: the candidate ran another tape than the golden\n");
+        c = g;
+        c.state_names[0] = "other";
+        CHECK(text(g, c) == "error: the candidate's state hash names differ from the golden's\n");
+    }
+}
+
+static void test_report_command_and_call_lines() {
+    const Golden g = base_golden();
+    Golden c = g;
+    c.ticks[2].frame.reset();
+    CHECK(has_line(text(g, c), "commands: first difference at tick 2: the candidate has no FRAME"));
+    CHECK(has_line(text(c, g), "commands: first difference at tick 2: only the candidate has a FRAME"));
+    CHECK(text(g, c).ends_with("\nverdict: diverged, first at tick 2\n"));
+
+    c = g;
+    c.ticks[2].calls[1].function = 2;  // tick 2 calls gamma, alpha, beta
+    CHECK(has_line(text(g, c),
+                   "calls: first difference at tick 2, call 1: golden called \"alpha\", candidate called \"gamma\""));
+    c = g;
+    c.ticks[4].calls.pop_back();  // tick 4 calls beta, gamma, alpha
+    CHECK(has_line(text(g, c), "calls: first difference at tick 4, call 2: golden called \"alpha\", candidate has "
+                               "no more calls in this tick"));
+    CHECK(has_line(text(c, g), "calls: first difference at tick 4, call 2: candidate called \"alpha\", golden has "
+                               "no more calls in this tick"));
+}
+
 static std::string write_golden(const std::filesystem::path& path, const Golden& g) {
     Bytes bytes;
     std::string error;
     CHECK(spode::golden::encode(g, bytes, error));
-    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()),
-                                                static_cast<std::streamsize>(bytes.size()));
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    file.close();
+    CHECK(file.good());
     return path.string();
 }
 
 // The whole path, from files to printed report.
 static void test_files_and_report_text() {
-    const auto dir = std::filesystem::temp_directory_path() / "spode_judge_test";
+    // A directory of its own, so two runs at once do not share files.
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("spode_judge_test_" + std::to_string(std::random_device{}()));
     std::filesystem::create_directories(dir);
     const Golden g = base_golden();
     Golden c = g;
@@ -349,6 +433,8 @@ int main() {
     test_call_kinds();
     test_layers_missing_on_one_side_are_skipped();
     test_runs_that_cannot_be_compared();
+    test_report_verdicts();
+    test_report_command_and_call_lines();
     test_files_and_report_text();
     if (failures == 0) std::printf("judge: all tests passed\n");
     return failures == 0 ? 0 : 1;
