@@ -138,7 +138,7 @@ static void test_options_change_the_score() {
     // A viewer at 30 pixels per degree; values from the reference again.
     CHECK(compare(ref, missing, score, nullptr, {.pixels_per_degree = 30}));
     CHECK(near(score.mean, 0.052667) && near(score.worst_tile, 0.421017) && near(score.max, 0.964546));
-    // The disk is exactly the tile from (20, 20) to (40, 40).
+    // One 20-pixel tile holds all of the disk but its last row and column.
     CHECK(compare(ref, missing, score, nullptr, {.tile = 20}));
     CHECK(near(score.worst_tile, 0.741369));
     // One tile over everything is the mean.
@@ -186,7 +186,17 @@ static void test_bad_input_is_rejected() {
     CHECK(!compare_images(ref, ref, kW + 1, kH, {}, score, error));
     CHECK(!compare_images({}, {}, 0, 0, {}, score, error));
     CHECK(!compare_images(ref, ref, kW, kH, {.tile = 0}, score, error));
-    CHECK(!compare_images(ref, ref, kW, kH, {.pixels_per_degree = 0}, score, error));
+    for (double ppd : {0.0, -1.0, 3.9, 1000.1, std::nan(""), HUGE_VAL})
+        CHECK(!compare_images(ref, ref, kW, kH, {.pixels_per_degree = ppd}, score, error));
+}
+
+static void test_the_whole_viewing_range_gives_a_score() {
+    const Pixels ref = scene(), missing = scene(false);
+    for (double ppd : {4.0, 1000.0}) {
+        ImageScore score;
+        CHECK(compare(ref, missing, score, nullptr, {.pixels_per_degree = ppd}));
+        CHECK(score.mean > 0.01 && score.mean <= score.worst_tile && score.worst_tile <= score.max && score.max <= 1);
+    }
 }
 
 static void test_tiny_images_work() {
@@ -207,6 +217,7 @@ int main() {
     test_small_changes_score_below_large_ones();
     test_a_local_change_stays_local();
     test_bad_input_is_rejected();
+    test_the_whole_viewing_range_gives_a_score();
     test_tiny_images_work();
     if (failures == 0) std::printf("compare image: all tests passed\n");
     return failures == 0 ? 0 : 1;

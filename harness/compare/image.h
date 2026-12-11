@@ -15,7 +15,8 @@ namespace spode::compare {
 struct ImageOptions {
     // How many pixels cover one degree of the viewer's sight. The default is
     // FLIP's own: a 3840-pixel, 0.7 m wide screen seen from 0.7 m. A lower
-    // number means a closer viewer, who sees small differences more.
+    // number means a closer viewer, who sees small differences more. Must be
+    // from 4 to 1000: below that the filters are narrower than a pixel.
     double pixels_per_degree = 67.020643;
     // Side of the square tiles used for ImageScore::worst_tile, in pixels.
     std::uint32_t tile = 16;
@@ -31,8 +32,8 @@ struct ImageScore {
 
 // Compares two images of 8-bit sRGB pixels, 3 bytes each, rows from the top
 // (the layout of a golden's IMAGE record). Returns false and sets `error` if
-// width, height or the tile size is zero or either image is not
-// width * height * 3 bytes. Identical images score exactly zero. If `map` is
+// width, height or the tile size is zero, pixels_per_degree is out of range
+// or either image is not width * height * 3 bytes. Identical images score exactly zero. If `map` is
 // given it receives each pixel's error, rows from the top.
 bool compare_images(std::span<const std::uint8_t> reference, std::span<const std::uint8_t> test,
                     std::uint32_t width, std::uint32_t height, const ImageOptions& options,

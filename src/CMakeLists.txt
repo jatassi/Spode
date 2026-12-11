@@ -8,8 +8,11 @@ add_library(spode_core STATIC
   spode/formats/refpack.cpp
   spode/formats/shader_fragments.cpp
   spode/formats/shader_package.cpp
+  spode/formats/spui.cpp
   spode/formats/zlib_stream.cpp
   spode/version.cpp)
+target_sources(spode_core PRIVATE spode/formats/rw4.cpp)
+target_sources(spode_core PRIVATE spode/formats/spore_model.cpp)
 target_include_directories(spode_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(spode_core PRIVATE SPODE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(spode_core PRIVATE spode_warnings ZLIB::ZLIB)

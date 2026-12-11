@@ -174,8 +174,12 @@ bool compare_images(std::span<const std::uint8_t> reference, std::span<const std
                     std::uint32_t height, const ImageOptions& options, ImageScore& score, std::string& error,
                     std::vector<float>* map) {
     const std::uint64_t pixels = std::uint64_t{width} * height;
-    if (pixels == 0 || options.tile == 0 || !(options.pixels_per_degree > 0)) {
-        error = "width, height, tile size and pixels per degree must be above zero";
+    if (pixels == 0 || options.tile == 0) {
+        error = "width, height and tile size must be above zero";
+        return false;
+    }
+    if (!(options.pixels_per_degree >= 4 && options.pixels_per_degree <= 1000)) {
+        error = "pixels per degree must be from 4 to 1000";
         return false;
     }
     if (reference.size() != pixels * 3 || test.size() != pixels * 3) {
