@@ -25,6 +25,7 @@ Presets: `debug`, `release`, and `ci` (release with warnings as errors).
 | `apps/dbpf-roundtrip/` | `spode-dbpf-roundtrip`, which checks that game packages read and write back unchanged |
 | `apps/prop-roundtrip/` | `spode-prop-roundtrip`, which checks that the PROP files in game packages read and write back unchanged |
 | `apps/creation-roundtrip/` | `spode-creation-roundtrip`, which checks that creation PNGs decode and encode back unchanged |
+| `apps/smt-roundtrip/` | `spode-smt-roundtrip`, which checks that shader packages, shader fragments and material links read and write back unchanged, and can extract shader bytecode to a folder outside this repository |
 | `harness/tape/` | Reader and writer for input tapes ([format](docs/tape-format-v0.md)) |
 | `harness/golden/` | Reader and writer for goldens ([format](docs/golden-format-v0.md)) |
 | `harness/judge/` | `spode-judge`, which compares a candidate run with a golden and names the first tick and function that differ ([readme](harness/judge/README.md)) |

@@ -42,6 +42,7 @@ add_subdirectory(apps/dbpf-roundtrip)
 add_subdirectory(apps/prop-roundtrip)
 add_subdirectory(apps/spui)
 add_subdirectory(apps/creation-roundtrip)
+add_subdirectory(apps/smt-roundtrip)
 
 include(CTest)
 if(BUILD_TESTING)
