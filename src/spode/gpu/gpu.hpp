@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -45,5 +46,12 @@ bool is_software_adapter(const wgpu::Adapter& adapter);
 // top. Throws std::runtime_error if the texture has another format or the copy
 // fails.
 std::vector<std::uint8_t> read_rgba(const Gpu& gpu, const wgpu::Texture& texture);
+
+// Compiles two WGSL modules, each with an entry point `main`, and joins them
+// in a render pipeline that draws to one RGBA8Unorm target. The vertex stage
+// gets a vec4f vertex attribute at each of `vertex_locations`. Returns what
+// WebGPU objected to first, or an empty string if the pipeline is valid.
+std::string pipeline_errors(const Gpu& gpu, const std::string& vertex_wgsl, const std::string& fragment_wgsl,
+                            std::span<const std::uint32_t> vertex_locations);
 
 }  // namespace spode::gpu

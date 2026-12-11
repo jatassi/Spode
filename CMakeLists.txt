@@ -44,6 +44,7 @@ add_subdirectory(apps/prop-roundtrip)
 add_subdirectory(apps/spui)
 add_subdirectory(apps/creation-roundtrip)
 add_subdirectory(apps/smt-roundtrip)
+add_subdirectory(apps/shader-translate)
 
 include(CTest)
 if(BUILD_TESTING)
