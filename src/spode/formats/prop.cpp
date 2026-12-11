@@ -31,6 +31,7 @@ constexpr TypeInfo kTypes[] = {
     {PropType::Key, 6, 12, 4},       {PropType::Text, 7, 520, 0},       {PropType::Vector2, 8, 8, 8},
     {PropType::Vector3, 9, 12, 4},   {PropType::ColorRgb, 9, 12, 4},    {PropType::Vector4, 10, 16, 0},
     {PropType::ColorRgba, 10, 16, 0}, {PropType::Transform, 11, 56, 0}, {PropType::BBox, 12, 24, 0},
+    {PropType::Unknown0, 13, 16, 0},
 };
 
 const TypeInfo* find_type(PropType type) {
@@ -42,6 +43,7 @@ class Reader {
  public:
   explicit Reader(std::span<const std::uint8_t> bytes) : bytes_(bytes) {}
   std::size_t left() const { return bytes_.size() - at_; }
+  std::size_t position() const { return at_; }
   std::span<const std::uint8_t> take(std::size_t count) {
     if (count > left()) throw FormatError("prop: the file ends inside a property");
     at_ += count;
@@ -150,6 +152,12 @@ void put(Bytes& out, const std::array<float, N>& value) {
   for (const float component : value) put_float(out, component);
 }
 
+void get(Reader& in, std::array<std::uint8_t, 16>& value) {
+  const auto bytes = in.take(value.size());
+  std::copy(bytes.begin(), bytes.end(), value.begin());
+}
+void put(Bytes& out, const std::array<std::uint8_t, 16>& value) { out.insert(out.end(), value.begin(), value.end()); }
+
 void get(Reader& in, PropTransform& value) {
   value.flags = static_cast<std::uint16_t>(in.little(2));
   value.count = static_cast<std::uint16_t>(in.little(2));
@@ -197,10 +205,7 @@ PropValues read_values(Reader& in, const TypeInfo& type, std::size_t count) {
   }
 }
 
-}  // namespace
-
-PropertyList read_prop(std::span<const std::uint8_t> file) {
-  Reader in(file);
+PropertyList read_list(Reader& in) {
   PropertyList list;
   const std::uint32_t count = in.big(4);
   // A property takes at least nine bytes.
@@ -221,13 +226,29 @@ PropertyList read_prop(std::span<const std::uint8_t> file) {
       property.padding.assign(padding.begin(), padding.end());
     } else {
       if ((property.flags & kNoValuesFlag) != 0) throw FormatError("prop: an array without values is not supported");
+      if (property.type == PropType::Unknown0) throw FormatError("prop: an array of type 0 is not supported");
       const std::uint32_t items = in.big(4);
       if (in.big(4) != info->item_size) throw FormatError("prop: an array declares an unexpected item size");
       property.values = read_values(in, *info, items);
     }
     list.properties.push_back(std::move(property));
   }
+  return list;
+}
+
+}  // namespace
+
+PropertyList read_prop(std::span<const std::uint8_t> file) {
+  Reader in(file);
+  PropertyList list = read_list(in);
   if (in.left() != 0) throw FormatError("prop: there are bytes after the last property");
+  return list;
+}
+
+PropertyList read_prop_prefix(std::span<const std::uint8_t> data, std::size_t& size) {
+  Reader in(data);
+  PropertyList list = read_list(in);
+  size = in.position();
   return list;
 }
 
@@ -244,8 +265,8 @@ std::vector<std::uint8_t> write_prop(const PropertyList& list) {
     if (property.is_array() ? !property.padding.empty() : (count != 1 || property.padding.size() != info->padding)) {
       throw std::invalid_argument("prop: a property has the wrong number of values or padding bytes");
     }
-    if (property.is_array() && (property.flags & kNoValuesFlag) != 0) {
-      throw std::invalid_argument("prop: an array without values is not supported");
+    if (property.is_array() && ((property.flags & kNoValuesFlag) != 0 || property.type == PropType::Unknown0)) {
+      throw std::invalid_argument("prop: an array without values or of type 0 is not supported");
     }
     put_big(out, 4, property.id);
     put_big(out, 2, static_cast<std::uint16_t>(property.type));

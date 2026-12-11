@@ -205,6 +205,38 @@ void test_read_rejects_malformed_files() {
   CHECK_THROWS(read_prop(one(text)), FormatError);
 }
 
+// Type 0, which only the models of adventures have: one value of 16 bytes kept as they are.
+void test_unknown0() {
+  Bytes slot(16);
+  for (std::size_t i = 0; i < slot.size(); ++i) slot[i] = static_cast<std::uint8_t>(0xA0 + i);
+  const Bytes file = one(join({{0x04, 0x05, 0x39, 0xD4, 0, 0, 0, 0}, slot}));
+  const Property p = round_trip(file);
+  CHECK(p.id == 0x040539D4 && p.type == PropType::Unknown0 && p.flags == 0 && p.padding.empty());
+  const auto* kept = values<std::vector<std::array<std::uint8_t, 16>>>(p);
+  CHECK(kept != nullptr && kept->size() == 1 && std::equal(slot.begin(), slot.end(), kept->front().begin()));
+  // A slot cut short, and an array of the type, which no file has.
+  CHECK_THROWS(read_prop(Bytes(file.begin(), file.end() - 1)), FormatError);
+  CHECK_THROWS(read_prop(one(join({{0, 0, 0, 1, 0, 0, 0, 0x1C, 0, 0, 0, 1, 0, 0, 0, 16}, slot}))), FormatError);
+  Property array = p;
+  array.flags = 0x001C;
+  CHECK_THROWS(write_prop(PropertyList{{array}}), std::invalid_argument);
+  Property wrong = p;
+  wrong.values = std::vector<std::int32_t>{1};
+  CHECK_THROWS(write_prop(PropertyList{{wrong}}), std::invalid_argument);
+}
+
+// A PROP file with other data after it: the reader reports where the file ends.
+void test_prefix() {
+  const Bytes file = join({{0, 0, 0, 2}, {0, 0, 0, 1, 0, 0x09, 0, 0, 0, 0, 0, 7}, {0, 0, 0, 2, 0, 0x01, 0, 0, 1}});
+  std::size_t size = 0;
+  const PropertyList list = read_prop_prefix(join({file, {0xDE, 0xAD}}), size);
+  CHECK(size == file.size() && list == read_prop(file));
+  size = 0;
+  CHECK(read_prop_prefix(file, size) == list && size == file.size());  // nothing after it
+  CHECK_THROWS(read_prop_prefix(Bytes(file.begin(), file.end() - 1), size), FormatError);
+  CHECK_THROWS(read_prop(join({file, {0xDE, 0xAD}})), FormatError);  // read_prop() still refuses trailing bytes
+}
+
 void test_write_rejects_unrepresentable_properties() {
   const auto write_one = [](const Property& property) { return write_prop(PropertyList{{property}}); };
   Property p;
@@ -251,6 +283,8 @@ int main() {
   test_large_single_values();
   test_lists();
   test_read_rejects_malformed_files();
+  test_unknown0();
+  test_prefix();
   test_write_rejects_unrepresentable_properties();
   return check_result();
 }

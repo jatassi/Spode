@@ -24,6 +24,12 @@ inline constexpr std::uint32_t kPropResourceType = 0x00B1B104;
 // and 64-bit integers, double, characters), which no file there uses; the
 // reader rejects those rather than guess at them.
 enum class PropType : std::uint16_t {
+  // Not in SporeModder FX's list, and its meaning is not known. No PROP
+  // resource in the game's packages has it, but the model of every adventure
+  // there has one such property (ID 0x040539D4): a single value that fills a
+  // 16-byte slot with what looks like leftover memory. Only that form is read,
+  // and the 16 bytes are kept as they are.
+  Unknown0 = 0x00,
   Bool = 0x01,
   Int32 = 0x09,
   UInt32 = 0x0A,
@@ -77,12 +83,13 @@ struct PropBBox {
 };
 
 // A property's values, one alternative per representation: Vector3 and
-// ColorRgb share one, as do Vector4 and ColorRgba.
+// ColorRgb share one, as do Vector4 and ColorRgba. The last is Unknown0's.
 using PropValues =
     std::variant<std::vector<bool>, std::vector<std::int32_t>, std::vector<std::uint32_t>, std::vector<float>,
                  std::vector<std::string>, std::vector<std::u16string>, std::vector<PropKey>, std::vector<PropText>,
                  std::vector<std::array<float, 2>>, std::vector<std::array<float, 3>>,
-                 std::vector<std::array<float, 4>>, std::vector<PropTransform>, std::vector<PropBBox>>;
+                 std::vector<std::array<float, 4>>, std::vector<PropTransform>, std::vector<PropBBox>,
+                 std::vector<std::array<std::uint8_t, 16>>>;
 
 // Flag bits that say how a property's values are stored.
 inline constexpr std::uint16_t kPropArrayMask = 0x0030;
@@ -115,13 +122,19 @@ struct PropertyList {
 // Reads a PROP file. It accepts only what write_prop() reproduces byte for
 // byte, and throws FormatError for anything else: a type outside PropType, a
 // truncated file, bytes after the last property, a boolean that is not 0 or 1,
-// or a text with anything but zeros after its terminator.
+// a text with anything but zeros after its terminator, or an array of
+// Unknown0.
 PropertyList read_prop(std::span<const std::uint8_t> file);
+
+// Reads a PROP file that other data follows, as in an adventure's model. Sets
+// `size` to the number of bytes the file takes at the start of `data`: a PROP
+// file does not say how long it is, so its end is found by reading it.
+PropertyList read_prop_prefix(std::span<const std::uint8_t> data, std::size_t& size);
 
 // Writes a PROP file. Throws std::invalid_argument if a property cannot be
 // represented: values of the wrong kind for its type, a single-value property
-// without exactly one value, padding of the wrong size, or a text that is too
-// long or contains a zero unit.
+// without exactly one value, padding of the wrong size, a text that is too
+// long or contains a zero unit, or an array of Unknown0.
 std::vector<std::uint8_t> write_prop(const PropertyList& list);
 
 }  // namespace spode::formats
