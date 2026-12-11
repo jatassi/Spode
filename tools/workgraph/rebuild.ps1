@@ -8,6 +8,7 @@
 #   7. ExportRefs.java              what each function points at (strings, functions, tables)
 #   8. build-db.py                  the SQLite file
 #   9. tag-libraries.py             marks library functions in the SQLite file
+#  10. tag-span.py                  finishes Havok's tags from where its functions sit
 # Everything it writes goes under -ProjectDir, which must be outside any repository: the project,
 # the tables and the database are derived from the game and are private.
 # Usage: pwsh -File rebuild.ps1 -Exe <SporeApp.exe> [-ProjectDir <dir>]
@@ -54,4 +55,5 @@ Step 'export tables'            { & $run @common -Script ExportTables.java -Scri
 Step 'export references'        { & $run @common -Script ExportRefs.java -ScriptArgs @($tables) | Out-Null }
 Step 'build database'           { & python (Join-Path $PSScriptRoot 'build-db.py') $tables (Join-Path $ProjectDir 'spore-graph.sqlite') --exe $Exe }
 Step 'tag libraries'            { & python (Join-Path $PSScriptRoot 'tag-libraries.py') (Join-Path $ProjectDir 'spore-graph.sqlite') $tables }
+Step 'tag Havok by span'        { & python (Join-Path $PSScriptRoot 'tag-span.py') (Join-Path $ProjectDir 'spore-graph.sqlite') $Exe }
 Select-String -Path (Join-Path $logs '*-script.log') -Pattern 'java> ' | ForEach-Object { $_.Line -replace '^.*INFO\s+', '' }
