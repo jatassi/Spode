@@ -1,7 +1,7 @@
 # T36: The creator work list
 
 **Result: 9,085 of the 85,280 work functions are on the creator work list: 1,618 that are the
-editor's own code and 7,467 other game functions that code leads to.** That is 10.7% of the work
+editor's own code and 7,467 other game functions that code or its tables lead to.** That is 10.7% of the work
 functions and 15.6% of their bytes. Each has a place in a dependency order, and they are grouped
 into 752 units. Made in a cloud session on 2026-12-11 from the database of
 [library-tags.md](library-tags.md) (`spore-graph-v3`) and the GOG `SporeApp.exe` 3.1.0.29.
@@ -26,8 +26,8 @@ order: places=55 at-place-0=2755 units=752 unit-leads=19697 against-order=3612
 
 The retail build has no run-time type information, so "the creator's classes" cannot be read
 from the executable. The only names are the 1,894 from the Spore-ModAPI symbol map. The tool
-starts from the ones in the map's `Editors`, `Palettes` and `Skinner` namespaces and a few
-editor names without a namespace, and grows the set by four rules. A lead is a call, a held
+starts from the ones in the map's `Editors`, `Palettes` and `Skinner` namespaces, the
+`UI::EditorNamePanel` class and 25 editor names without a namespace, and grows the set by four rules. A lead is a call, a held
 function address, or a loaded table of function pointers, which leads to every function in it.
 
 | Evidence | Functions | Rule |
@@ -43,8 +43,10 @@ when only creator code loads it and it holds no other named function (92 tables)
 conditions are in the script's module text. No name comes from spore-decomp or from the 2008
 development build.
 
-Everything else that creator code leads to, at any distance, is tagged `needs`. Library code is
-not followed and not tagged.
+Everything else that creator code leads to, at any distance, is tagged `needs`. So is
+everything else in a creator table, at distance 1, even when no creator code loads the table:
+14 of the 35 tables found by their seeds are like that, and 3 functions are on the list only
+for this reason. Library code is not followed and not tagged.
 
 | Leads away from creator code | Functions tagged `needs` |
 | ---: | ---: |
@@ -56,10 +58,10 @@ not followed and not tagged.
 | 6 to 17 | 2,271 |
 | **Total** | **7,467** (1,761,654 bytes) |
 
-Of the `needs` functions, 634 have a symbol-map name. The largest groups are the user-interface
+Of the `needs` functions, 634 have a symbol-map name. The largest namespaces are the user-interface
 toolkit (159), the application layer (116), resources (82), files (60) and the script parser
 (56). Ten are in the simulator namespace, which has 370 names in all. The list leads into
-library code at 453 places: Havok 177, EAText 131, compiler run-time 83, OpenSSL 35, expat 16,
+library code by 453 leads: Havok 177, EAText 131, compiler run-time 83, OpenSSL 35, expat 16,
 libpng 9 and zlib 2.
 
 ## How far to trust the span rule
@@ -69,7 +71,7 @@ measures it: it hides half of the seeds four times and counts how many the rules
 without their names. In those runs no other name bars anything either, so the last column
 counts how many of the functions with some other symbol-map name the rules then take.
 
-| Widest gap | Hidden seeds found again | Other named functions taken, four runs together |
+| Widest gap | Hidden seeds found again, four runs together | Other named functions taken, four runs together |
 | ---: | ---: | ---: |
 | 0 (no span rule) | 166 of 405 (41%) | 4 |
 | 8 | 256 of 404 (63%) | 11 |
@@ -89,7 +91,8 @@ that yet. T37 will, by recording which functions run during the creator tapes.
   otherwise one more than the highest place it leads to. Functions that lead to each other in a
   cycle share a place. 2,755 functions are at place 0 and the highest place is 54. A function
   can be drafted once everything at lower places that it leads to is done. This order is exact
-  for the leads the database has.
+  for the leads the tool sees: the database's calls and tables, and the held addresses and
+  table loads it reads from the executable.
 - **Units.** A unit is a run of tagged functions with at most 1,024 bytes between neighbors,
   which is roughly what one source file leaves in the executable. There are 752. 88 of them
   hold creator code.
@@ -125,7 +128,7 @@ nothing in `meta`.
 ## Limits
 
 - **The list is static.** A call through a table is followed only when listed code loads that
-  table. An object that other code builds and hands to the editor through an interface leads
+  table or the table is a creator table. An object that other code builds and hands to the editor through an interface leads
   nowhere here, so the list misses what the editor reaches that way. In the other direction,
   loading a table counts every function in it as needed, whether or not the editor calls it.
 - **Seeds decide the result.** They are 222 names from one symbol map, chosen by namespace and
