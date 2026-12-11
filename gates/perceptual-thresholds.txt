@@ -4,18 +4,27 @@
 # file needs the operator's approval.
 #
 # PROVISIONAL. These marks were set on drawn images and generated sounds, not
-# on the game: no golden holds frames or audio yet. Each sits at the
-# geometric middle between the highest score of the known small changes and
-# the lowest score of the known large changes in the tests. Revisit them
-# when two recordings of the same oracle run can be compared.
+# on the game: no golden holds frames or audio yet. The inputs were one 96 by
+# 64 image and one quarter-second sound. The worst tile and the worst frame
+# are the highest of many, so on full-size frames and long recordings they
+# will tend to be higher, and the likely error of these marks is failing
+# runs that should pass. Revisit them when two recordings of the same oracle
+# run can be compared.
+#
+# The worst-tile, worst-frame and audio mean marks sit at the geometric
+# middle between the highest score of the known small changes and the lowest
+# score of the known large changes in the tests. The image mean mark cannot:
+# see its comment.
 
 # Images: FLIP error, 0 (same) to 1.
 # Viewer: FLIP's default, a 3840-pixel, 0.7 m wide screen seen from 0.7 m.
 image.pixels_per_degree 67.020643
 image.tile 16
-# Small changes reach 0.039 (every byte one step brighter); the large
-# changes that cover the frame start at 0.42. A large change in a small
-# area can have a low mean; the tile mark is the one that catches it.
+# Small changes reach 0.039 (every byte one step brighter). Large changes
+# do not bound this mark from above: one in a small area has a low mean
+# (0.017 for a recolored disk, 0.058 for a missing one) and is caught by the
+# tile mark instead. So this mark is about 1.5 times the highest small
+# change, to catch a faint change spread over the whole frame.
 image.mean_max 0.06
 # Small changes reach 0.046; large changes start at 0.136 (a 20-pixel disk
 # recolored).
