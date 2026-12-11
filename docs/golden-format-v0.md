@@ -104,32 +104,39 @@ probe has no `CALL` records, a run that draws nothing has no `IMAGE`, and
 
 - `TICK`: the state hashes of the tick, one per entry of `state_names`. The
   hash function and the point in the tick at which state is hashed belong to
-  the recorder; this format only requires that both are the same for every
-  tick.
+  the recorder, which keeps both the same for every tick.
 - `CALL`: one finished call of a function in the table. `function` is an
   index into `functions`, and a reader rejects an index that is not below
   `function_count`. `input` is what the function was given and `output` what
   it returned or wrote; how a recorder lays those bytes out for a function is
-  its own business, and is the same on every call of that function. Calls
-  appear in the order in which they returned.
+  its own business. A recorder keeps the layout the same on every call of
+  that function and writes calls in the order in which they returned.
 - `FRAME`: the hashes of what the tick asked the graphics API to draw, as
   the frame hash proxy defines them
   ([harness/d3d9hash](../harness/d3d9hash/README.md)): the number of device
   calls, the draw calls among them, the number of writes into buffers and
-  textures and their bytes, then the shape, call and data hashes.
+  textures and their bytes, then the shape, call and data hashes. The
+  proxy's count of calls from other threads is not kept. The proxy and the
+  tape shim count frames alike, so the proxy's line for a tick's frame is
+  that tick's `FRAME`.
 - `IMAGE`: the picture the tick presented, `height` rows from the top, each
   `width` pixels from the left, each pixel one byte of red, green and blue.
   A recorder samples: most ticks have no `IMAGE`. Which ticks are sampled is
   the recorder's choice, and a judge compares the ticks that have one.
+  width × height × 3 can pass a `u64`, so a reader works out the size
+  without overflow; a picture that runs past the end of the file is a
+  truncated golden.
 - `AUDIO`: the sound the game put out during the tick, as `frame_count`
   sample frames of signed 16-bit PCM, channels interleaved. Joined in tick
   order, the `AUDIO` records are the run's whole audio stream. A tick that
   put out no sound has no `AUDIO` record: a reader rejects a `frame_count` of
   zero, and any `AUDIO` record in a golden whose `channels` is zero.
 
-A reader checks only the rules stated in this document. Anything else, such
-as an image of zero width, an empty recorder string or a sample rate no sound
-card has, is a valid golden.
+A reader checks only the rules this document says a reader rejects. What it
+asks of a recorder (the same hash function in every tick, one layout per
+function, calls in return order, the tape as replayed) cannot be seen in the
+file and is not checked. Anything else, such as an image of zero width, an
+empty recorder string or a sample rate no sound card has, is a valid golden.
 
 ## End record and integrity
 
