@@ -113,6 +113,12 @@ void test_writer_refuses() {
   CHECK_THROWS(write_rw4(file), std::invalid_argument);
   file.sections[0].alignment = 0;
   CHECK_THROWS(rw4_layout(file), std::invalid_argument);
+  // Two sections that fit apart but pass 4 GB once the second is aligned.
+  file = sample_model();
+  file.sections[2].alignment = 0x80000000;
+  file.sections.push_back({0x20005, 0x80000000, {1}});
+  file.sections.push_back({0x20005, 0x80000000, {1}});
+  CHECK_THROWS(rw4_layout(file), std::invalid_argument);
 }
 
 void test_reader_rejects() {
@@ -153,6 +159,18 @@ void test_reader_rejects() {
   CHECK_THROWS(read_rw4(bad), FormatError);
   bad = good;
   set_word(bad, 0x148, 3);  // an alignment that is not a power of two
+  CHECK_THROWS(read_rw4(bad), FormatError);
+  bad = good;
+  set_word(bad, 0x148, 0x80000000);  // an alignment that would make the file 2 GB
+  CHECK_THROWS(read_rw4(bad), FormatError);
+  // Three rows that each name most of the file: each fits, together they do not.
+  bad = good;
+  for (const std::size_t row : {0x13C, 0x154, 0x16C}) {
+    set_word(bad, row, 0);
+    set_word(bad, row + 8, 0x100);
+    set_word(bad, row + 16, 5);
+    set_word(bad, row + 20, 0x20005);
+  }
   CHECK_THROWS(read_rw4(bad), FormatError);
   bad = good;
   set_word(bad, 0x104, 0x30000000);  // more sub-references than the file can hold

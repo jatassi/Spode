@@ -186,6 +186,12 @@ Rw4File read_rw4(std::span<const std::uint8_t> bytes) {
   if (table_offset > bytes.size() || section_count > (bytes.size() - table_offset) / kTableRowSize) {
     throw FormatError("rw4: the section table runs past the end of the file");
   }
+  // Sections never share bytes, so together they are smaller than the file.
+  // Checking that first keeps a table whose rows all name the same bytes from
+  // using far more memory than the file's size.
+  std::uint64_t sections_size = 0;
+  for (std::uint32_t i = 0; i < section_count; ++i) sections_size += get32(bytes, table_offset + std::size_t{kTableRowSize} * i + 8);
+  if (sections_size > bytes.size()) throw FormatError("rw4: the sections are larger than the file");
   for (std::uint32_t i = 0; i < section_count; ++i) {
     const std::size_t row = table_offset + std::size_t{kTableRowSize} * i;
     Rw4Section section;
@@ -208,8 +214,11 @@ Rw4File read_rw4(std::span<const std::uint8_t> bytes) {
   // Everything else in the file follows from what was read. Writing the file
   // back and comparing checks all of it at once: the header's fixed values,
   // where each section sits, and that the bytes between sections are zero.
+  // The size is compared before writing, so that a wrong alignment cannot
+  // make the writer build a file far larger than the one read.
   Bytes rewritten;
   try {
+    if (rw4_layout(file).file_size != bytes.size()) throw FormatError("rw4: the file's size differs from what the writer produces");
     rewritten = write_rw4(file);
   } catch (const std::invalid_argument& error) {
     throw FormatError(error.what());
