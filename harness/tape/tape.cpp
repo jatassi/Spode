@@ -73,10 +73,7 @@ struct Reader {
     bool ok = true;
 
     bool take(void* dst, std::size_t n) {
-        if (!ok || left < n) {
-            ok = false;
-            return false;
-        }
+        if (!ok || left < n) return ok = false;
         if (n) std::memcpy(dst, p, n);
         p += n;
         left -= n;

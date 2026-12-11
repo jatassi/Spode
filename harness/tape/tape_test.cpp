@@ -17,8 +17,8 @@ static void check(bool ok, const char* what, int line) {
 }
 #define CHECK(cond) check((cond), #cond, __LINE__)
 
-// The golden tape, written out by hand from docs/tape-format-v0.md (bytes
-// produced by an independent script, not by this library). Offsets used by
+// The golden tape, laid out from docs/tape-format-v0.md (bytes produced by
+// an independent script, not by this library). Offsets used by
 // the tests below are noted on the right.
 static const Bytes kGoldenBytes = {
     0x53, 0x50, 0x4F, 0x44, 0x54, 0x41, 0x50, 0x45,  // 0: magic
@@ -106,7 +106,7 @@ static void test_crc32() {
 }
 
 static void test_golden() {
-    Bytes encoded;
+    Bytes encoded = {1, 2, 3};  // encode must replace what the buffer held
     std::string error;
     CHECK(encode(golden_tape(), encoded, error));
     CHECK(encoded == kGoldenBytes);
@@ -114,9 +114,6 @@ static void test_golden() {
     Tape decoded;
     CHECK(decodes(kGoldenBytes, decoded, error));
     CHECK(decoded == golden_tape());
-    CHECK(decoded.ticks.size() == 2);
-    CHECK(decoded.ticks[0].events.size() == 9);
-    CHECK(decoded.ticks[1].events.empty());
 }
 
 static void test_empty_tape() {
@@ -190,12 +187,10 @@ static void test_rejects_damage() {
     for (std::size_t n = 0; n < kGoldenBytes.size(); ++n)
         CHECK(!decode(kGoldenBytes.data(), n, out, error));
     // Every single-bit flip is caught, by a field check or by the checksum.
-    for (std::size_t i = 0; i < kGoldenBytes.size(); ++i) {
-        for (int bit = 0; bit < 8; ++bit) {
-            Bytes b = kGoldenBytes;
-            b[i] ^= static_cast<std::uint8_t>(1u << bit);
-            CHECK(!decodes(b, out, error));
-        }
+    for (std::size_t i = 0; i < kGoldenBytes.size() * 8; ++i) {
+        Bytes b = kGoldenBytes;
+        b[i / 8] ^= static_cast<std::uint8_t>(1u << (i % 8));
+        CHECK(!decodes(b, out, error));
     }
     Bytes flipped = kGoldenBytes;
     flipped[130] ^= 0x10;  // inside a dt, which no field check constrains
@@ -212,18 +207,23 @@ static void test_rejects_damage() {
 static void test_rejects_noncanonical() {
     expect_rejects(0, {0x73}, "bad magic");
     expect_rejects(8, {0x01}, "unsupported version");
+    expect_rejects(11, {0x01}, "unsupported version");
     expect_rejects(12, {0x01}, "reserved flags are set");
+    expect_rejects(15, {0x80}, "reserved flags are set");
     expect_rejects(123, {0x61}, "config keys are not sorted and unique");  // "a", "a"
     expect_rejects(117, {0x63}, "config keys are not sorted and unique");  // "c", "b"
     const std::string range = "event field is outside the range the format allows";
     expect_rejects(136, {0x03}, range);                    // KEY action
-    expect_rejects(148, {0x00, 0xD8, 0x00, 0x00}, range);  // CHAR surrogate
+    expect_rejects(148, {0x00, 0xD8, 0x00, 0x00}, range);  // CHAR first surrogate
+    expect_rejects(148, {0xFF, 0xDF, 0x00, 0x00}, range);  // CHAR last surrogate
     expect_rejects(148, {0x00, 0x00, 0x11, 0x00}, range);  // CHAR past U+10FFFF
     expect_rejects(162, {0x05}, range);                    // MOUSE_BUTTON button
     expect_rejects(163, {0x02}, range);                    // MOUSE_BUTTON down
     expect_rejects(186, {0x02}, range);                    // FOCUS gained
     expect_rejects(196, {0x30}, "unknown record type");
+    expect_rejects(196, {0xFE}, "unknown record type");
     expect_rejects(207, {0x03}, "END tick_count does not match");
+    expect_rejects(211, {0x01}, "END tick_count does not match");
     // The second tick's dt takes the virtual clock past the largest u64, then exactly to it.
     expect_rejects(198, Bytes(8, 0xFF), "dt_ns sum overflows the virtual clock");
     Bytes at_limit = kGoldenBytes;
@@ -264,9 +264,16 @@ static void test_encode_rejects_unrepresentable() {
     t = Tape{};
     t.initial.config["k"].assign(65536, 'x');
     CHECK(!encode(t, out, error));
+    t.initial.config = {{std::string(65536, 'k'), ""}};
+    CHECK(!encode(t, out, error));
+    // The code points on each side of the surrogate gap, and the largest one, are valid.
+    t = Tape{};
+    t.ticks = {Tick{0, {Char{0xD7FF}, Char{0xE000}, Char{0x10FFFF}}}};
+    CHECK(encode(t, out, error) && decodes(out, decoded, error) && decoded == t);
 
     const std::vector<Event> bad = {
         Char{0xD800},
+        Char{0xDFFF},
         Char{0x110000},
         Key{static_cast<KeyAction>(3), 0, 0},
         MouseButtonEvent{static_cast<MouseButton>(5), false, 0, 0},
@@ -292,9 +299,9 @@ struct Rng {
     }
     std::uint32_t below(std::uint32_t n) { return static_cast<std::uint32_t>(next() >> 33) % n; }
     std::string bytes(std::uint32_t max_len) {
-        std::string s(below(max_len + 1), '\0');
-        for (char& c : s) c = static_cast<char>(next() >> 56);
-        return s;
+        std::string out(below(max_len + 1), '\0');
+        for (char& c : out) c = static_cast<char>(next() >> 56);
+        return out;
     }
 };
 
