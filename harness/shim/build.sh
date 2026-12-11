@@ -7,4 +7,4 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)   # absolute, because the build runs from the source folder
 cd "$(dirname "$0")"
 i686-w64-mingw32-g++ -std=c++20 -O2 -Wall -Wextra -shared -static \
-  -o "$OUT/dinput8.dll" shim.cpp ../tape/tape.cpp -Wl,--kill-at
+  -o "$OUT/dinput8.dll" shim.cpp sched.cpp ../tape/tape.cpp -Wl,--kill-at
