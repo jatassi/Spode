@@ -24,8 +24,8 @@ namespace spode::formats {
 
 // A number as the file writes it, such as "0", "-0.337595", "1.000000" or
 // "1.19247e-8". The text is kept because the rule the game uses to write a
-// number is not known: it is not the shortest text, nor a fixed number of
-// digits, and it does not always round to the nearest value.
+// number is not known: it is neither the shortest text nor a fixed number of
+// digits.
 struct ModelNumber {
   // Digits, optionally with a leading "-", a fraction after a ".", and an
   // exponent of the form "e-" and digits. The models hold no other form.
@@ -63,7 +63,8 @@ struct ModelLimb {
 
 // <blockref>: one part and its placement.
 struct ModelBlock {
-  // blockid: the group and instance of the part's resource.
+  // blockid: two numbers. They look like the group and instance of the
+  // part's resource, which is not confirmed here.
   std::uint32_t group = 0;
   std::uint32_t instance = 0;
   // The <transform> element's children, in file order.
@@ -79,8 +80,11 @@ struct ModelBlock {
   // the file; no model in the game's packages has a list with a count of 0.
   bool snapped = false;
   std::vector<ModelPaint> paints;       // paintlist
-  std::vector<std::uint32_t> children;  // childlist: positions of other blocks in SporeModel::blocks
-  std::optional<std::uint32_t> symmetric;  // the position of another block
+  // childlist and symmetric. Every value in the game's models is below the
+  // model's block count, which fits positions in SporeModel::blocks; that
+  // reading is not confirmed.
+  std::vector<std::uint32_t> children;
+  std::optional<std::uint32_t> symmetric;
   std::vector<ModelHandle> handles;
   bool operator==(const ModelBlock&) const = default;
 };

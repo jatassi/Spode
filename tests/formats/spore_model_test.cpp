@@ -39,8 +39,8 @@ constexpr std::string_view kSample = R"(<?xml version="1.0" encoding="UTF-8"?><s
         <limbtype>2</limbtype>
         <musclescale>1.5</musclescale>
         <basemusclescale>0.75</basemusclescale>
-        <scale>0.691666</scale>
-        <position>0,-0.337595,1.19247e-8</position>
+        <scale>0.731111</scale>
+        <position>0,-0.412345,1.19247e-8</position>
         <triangledirection>0,1.000000,-10e-7</triangledirection>
         <trianglepickorigin>0,0,0</trianglepickorigin>
         <orientation>
@@ -120,7 +120,7 @@ void test_read() {
   CHECK(full.group == 0x40626000 && full.instance == 0xD05C53A3);
   CHECK(full.limb && full.limb->type == 2 && full.limb->muscle_scale.text == "1.5");
   CHECK(full.base_muscle_scale && full.base_muscle_scale->text == "0.75");
-  CHECK(full.scale.text == "0.691666" && full.position == vec("0", "-0.337595", "1.19247e-8"));
+  CHECK(full.scale.text == "0.731111" && full.position == vec("0", "-0.412345", "1.19247e-8"));
   CHECK(full.triangle_direction == vec("0", "1.000000", "-10e-7") && full.triangle_pick_origin == vec("0", "0", "0"));
   CHECK(full.orientation == (ModelMatrix{vec("1", "0", "0"), vec("0", "1", "0"), vec("0", "0", "1")}));
   CHECK(full.user_orientation == (ModelMatrix{vec("0", "-1", "0"), vec("1", "0", "0"), vec("0", "0", "16.0625")}));
@@ -137,7 +137,7 @@ void test_read() {
 }
 
 void test_number_values() {
-  CHECK(ModelNumber{"0"}.value() == 0.0f && ModelNumber{"-0.337595"}.value() == -0.337595f);
+  CHECK(ModelNumber{"0"}.value() == 0.0f && ModelNumber{"-0.412345"}.value() == -0.412345f);
   CHECK(ModelNumber{"1.19247e-8"}.value() == 1.19247e-8f && ModelNumber{"10e-7"}.value() == 10e-7f);
   CHECK(ModelNumber{"16.0625"}.value() == 16.0625f && ModelNumber{}.value() == 0.0f);
   CHECK_THROWS(ModelNumber{"1,5"}.value(), std::invalid_argument);
@@ -165,10 +165,10 @@ void test_read_rejects_other_text() {
   CHECK_THROWS(read_spore_model(changed("      <symmetric>1</symmetric>\r\n", "      <mirrored>1</mirrored>\r\n")), FormatError);
   // Numbers in forms the game's models do not have.
   for (const char* number : {"", "-", ".5", "1.", "+1", "1e5", "1e+5", "1E-5", "1.5e-", "0x10", "1 ", "1e-99", "nan"}) {
-    CHECK_THROWS(read_spore_model(changed("<scale>0.691666<", std::string("<scale>") + number + "<")), FormatError);
+    CHECK_THROWS(read_spore_model(changed("<scale>0.731111<", std::string("<scale>") + number + "<")), FormatError);
   }
-  CHECK_THROWS(read_spore_model(changed("<position>0,-0.337595,1.19247e-8<", "<position>0,-0.337595<")), FormatError);
-  CHECK_THROWS(read_spore_model(changed("<position>0,-0.337595,1.19247e-8<", "<position>0,0,0,0<")), FormatError);
+  CHECK_THROWS(read_spore_model(changed("<position>0,-0.412345,1.19247e-8<", "<position>0,-0.412345<")), FormatError);
+  CHECK_THROWS(read_spore_model(changed("<position>0,-0.412345,1.19247e-8<", "<position>0,0,0,0<")), FormatError);
   // A list with no items, which the game would presumably leave out.
   const std::string paints = sample().substr(sample().find("        <paint>"), sample().find("      </paintlist>") - sample().find("        <paint>"));
   CHECK_THROWS(read_spore_model(changed("<paintlist count=\"1\">\r\n" + paints, "<paintlist count=\"0\">\r\n")), FormatError);

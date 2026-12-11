@@ -111,7 +111,7 @@ class Reader {
     expect(name), expect(" count=\"");
     const std::uint32_t count = integer();
     if (count == 0) fail("a list with a count of 0 is not supported");
-    // An item takes at least 20 bytes, which bounds the count before memory is set aside for it.
+    // An item takes at least 20 bytes.
     if (count > (text_.size() - at_) / 20) fail("a list declares more items than the text holds");
     expect("\">");
     return count;
@@ -161,8 +161,9 @@ ModelBlock read_block(Reader& in) {
   if (!block.snapped) in.expect("false");
   in.close("snapped");
   if (in.accept("\r\n      <paintlist")) {
-    block.paints.resize(in.list(""));
-    for (ModelPaint& paint : block.paints) {
+    // Lists grow as their items are read, so a count costs no memory until the text backs it.
+    for (std::uint32_t left = in.list(""); left > 0; --left) {
+      ModelPaint& paint = block.paints.emplace_back();
       in.open(kLine4, "paint");
       paint.region = in.hex(kLine5, "paintregion");
       paint.id = in.hex(kLine5, "paintid");
@@ -173,14 +174,13 @@ ModelBlock read_block(Reader& in) {
     in.expect(kLine3), in.close("paintlist");
   }
   if (in.accept("\r\n      <childlist")) {
-    block.children.resize(in.list(""));
-    for (std::uint32_t& child : block.children) child = in.integer(kLine4, "childid");
+    for (std::uint32_t left = in.list(""); left > 0; --left) block.children.push_back(in.integer(kLine4, "childid"));
     in.expect(kLine3), in.close("childlist");
   }
   if (in.accept("\r\n      <symmetric>")) block.symmetric = in.integer(), in.close("symmetric");
   if (in.accept("\r\n      <handles")) {
-    block.handles.resize(in.list(""));
-    for (ModelHandle& handle : block.handles) {
+    for (std::uint32_t left = in.list(""); left > 0; --left) {
+      ModelHandle& handle = block.handles.emplace_back();
       in.expect(kLine4), in.expect("<weight channel=\"");
       handle.channel = in.hex(), in.expect("\">");
       handle.weight = in.number(), in.close("weight");
@@ -218,10 +218,9 @@ SporeModel read_spore_model(std::span<const std::uint8_t> xml) {
   model.zcorp_score = in.integer(kLine2, "zcorpscore");
   in.expect(kLine1), in.close("properties");
   in.expect(kLine1), in.expect("<");
-  model.blocks.resize(in.list("blocks"));
-  for (ModelBlock& block : model.blocks) {
+  for (std::uint32_t left = in.list("blocks"); left > 0; --left) {
     in.open(kLine2, "blockref");
-    block = read_block(in);
+    model.blocks.push_back(read_block(in));
     in.expect(kLine2), in.close("blockref");
   }
   in.expect("\r\n  </blocks></sporemodel>");
