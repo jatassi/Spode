@@ -157,7 +157,7 @@ struct Output {
 
 @vertex fn main(input: Input) -> Output {
   var oPos: vec4f;
-  var oT3: vec4f;
+  var oT3 = vec4f(0.0, 0.0, 0.0, 1.0);
   var oD1: vec4f;
   oPos = input.v0;
   oD1 = constants[0];
@@ -167,11 +167,71 @@ struct Output {
 )");
 }
 
+bool rejects(std::uint32_t version, std::initializer_list<Tokens> instructions) {
+  try {
+    translate(shader(version, instructions));
+  } catch (const TranslateError&) {
+    return true;
+  }
+  return false;
+}
+
+void test_rejects() {
+  const Tokens position = dcl(dst(R::kOutput, 0), 0);
+  const Tokens write = op(Opcode::kMov, {dst(R::kOutput, 0), src(R::kConst, 0)});
+  const Tokens color = op(Opcode::kMov, {dst(R::kColorOut, 0), src(R::kConst, 0)});
+  CHECK(!rejects(vs(3, 0), {position, write}));
+  CHECK(!rejects(ps(3, 0), {color}));
+
+  CHECK(rejects(vs(3, 0), {write}));                                                        // no position declared
+  CHECK(rejects(vs(3, 0), {position, op(Opcode::kMov, {dst(R::kOutput, 0), src(R::kInput, 0)})}));    // v0 not declared
+  CHECK(rejects(vs(3, 0), {position, dcl(dst(R::kOutput, 1), 0), write}));                   // two positions
+  CHECK(rejects(vs(3, 0), {position, dcl(dst(R::kOutput, 1), 3), write}));                   // a normal passed on
+  CHECK(rejects(vs(3, 0), {position, dcl(dst(R::kOutput, 1), 5, 8), write}));                // texture coordinate 8
+  CHECK(rejects(vs(3, 0), {position, dcl(dst(R::kSampler, 0), 0, 0, 2), write}));            // a texture in a vertex shader
+  CHECK(rejects(vs(3, 0), {position, op(Opcode::kMov, {dst(R::kOutput, 0), src(R::kConst, 256)})}));
+  CHECK(rejects(ps(3, 0), {op(Opcode::kMov, {dst(R::kColorOut, 0), src(R::kConst, 224)})}));
+  CHECK(rejects(vs(2, 0), {op(Opcode::kMov, {dst(R::kRasterOut, 1), src(R::kConst, 0)})}));   // fog
+  CHECK(rejects(ps(3, 0), {op(Opcode::kMov, {dst(R::kColorOut, 1), src(R::kConst, 0)})}));    // a second render target
+  CHECK(rejects(ps(3, 0), {op(Opcode::kMov, {dst(R::kDepthOut, 0), src(R::kConst, 0)})}));
+  CHECK(rejects(ps(3, 0), {dcl(dst(R::kSampler, 0), 0, 0, 4), color}));                      // a volume texture
+  CHECK(rejects(ps(3, 0), {op(Opcode::kTexLd, {dst(R::kTemp, 0), src(R::kConst, 0), src(R::kSampler, 0)}), color}));
+  // Flow control that does not pair up, and a loop whose count the shader does not define.
+  CHECK(rejects(ps(3, 0), {color, op(Opcode::kEndIf)}));
+  CHECK(rejects(ps(3, 0), {color, op(Opcode::kElse)}));
+  CHECK(rejects(ps(3, 0), {color, op(Opcode::kIfC, {src(R::kConst, 0), src(R::kConst, 1)}, 1)}));
+  CHECK(rejects(ps(3, 0), {color, op(Opcode::kIfC, {src(R::kConst, 0), src(R::kConst, 1)}, 7), op(Opcode::kEndIf)}));
+  CHECK(rejects(ps(3, 0), {color, op(Opcode::kRep, {src(R::kConstInt, 0)}), op(Opcode::kEndRep)}));
+  CHECK(rejects(vs(3, 0), {position, write, op(Opcode::kMov, {dst(R::kTemp, 0), src(R::kConst, 0) | kRelative, src(R::kLoop, 0)})}));
+  // Instructions the translator has no rule for, and one with a parameter missing.
+  CHECK(rejects(ps(3, 0), {color, op(Opcode::kDsX, {dst(R::kTemp, 0), src(R::kConst, 0)})}));
+  CHECK(rejects(ps(3, 0), {color, op(Opcode::kBreak)}));
+  CHECK(rejects(ps(3, 0), {color, op(Opcode::kAdd, {dst(R::kTemp, 0), src(R::kConst, 0)})}));
+  CHECK(rejects(ps(3, 0), {color, op(Opcode::kDefB, {dst(R::kConstBool, 0), 1})}));
+  // A register with two usages, as model 3 allows: dcl_texcoord0 o1.xy with dcl_texcoord1 o1.zw.
+  CHECK(rejects(vs(3, 0), {position, dcl(dst(R::kOutput, 1, 0x3), 5, 0), dcl(dst(R::kOutput, 1, 0xC), 5, 1), write}));
+  const Tokens write_o1 = op(Opcode::kMov, {dst(R::kOutput, 1), src(R::kConst, 0)});
+  CHECK(!rejects(vs(3, 0), {dcl(dst(R::kOutput, 1), 0), write_o1}));
+  CHECK(rejects(vs(3, 0), {dcl(dst(R::kOutput, 1), 5, 0), dcl(dst(R::kOutput, 1), 0), write_o1}));
+  CHECK(rejects(ps(3, 0), {dcl(dst(R::kInput, 0, 0x3), 5, 0), dcl(dst(R::kInput, 0, 0xC), 5, 1), color}));
+  // A second else, a write to a0 that is not a plain mova, and a color written by a vertex shader.
+  const Tokens if_greater = op(Opcode::kIfC, {src(R::kConst, 0), src(R::kConst, 1)}, 1);
+  CHECK(!rejects(ps(3, 0), {color, if_greater, op(Opcode::kElse), op(Opcode::kEndIf)}));
+  CHECK(rejects(ps(3, 0), {color, if_greater, op(Opcode::kElse), op(Opcode::kElse), op(Opcode::kEndIf)}));
+  const std::uint32_t a0 = dst(R::kAddressOrTexture, 0);
+  CHECK(!rejects(vs(3, 0), {position, write, op(Opcode::kMovA, {a0, src(R::kConst, 0)})}));
+  CHECK(rejects(vs(3, 0), {position, write, op(Opcode::kMov, {a0, src(R::kConst, 0)})}));
+  CHECK(rejects(vs(3, 0), {position, write, op(Opcode::kAdd, {a0, src(R::kConst, 0), src(R::kConst, 1)})}));
+  CHECK(rejects(vs(3, 0), {position, write, op(Opcode::kMovA, {a0 | (1u << 20), src(R::kConst, 0)})}));
+  CHECK(rejects(vs(3, 0), {position, write, color}));
+}
+
 }  // namespace
 
 int main() {
   test_vertex_shader();
   test_pixel_shader();
   test_model_2_vertex_shader();
+  test_rejects();
   return check_result();
 }

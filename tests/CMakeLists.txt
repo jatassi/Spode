@@ -178,6 +178,12 @@ target_link_libraries(spode_triangle_test PRIVATE spode_gpu spode_core spode_war
 add_test(NAME gpu_triangle COMMAND spode_triangle_test ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gpu/triangle.png
                                    ${CMAKE_CURRENT_BINARY_DIR}/triangle-actual.png)
 
+# Runs shaders translated from Direct3D 9 bytecode on the software adapter and
+# compares what they draw with values worked out by hand.
+add_executable(spode_wgsl_render_test shaders/wgsl_render_test.cpp)
+target_link_libraries(spode_wgsl_render_test PRIVATE spode_gpu spode_core spode_warnings)
+add_test(NAME wgsl_render COMMAND spode_wgsl_render_test)
+
 # Draws a made-up box with the part renderer, the same way.
 add_executable(spode_part_renderer_test gpu/part_renderer_test.cpp)
 target_link_libraries(spode_part_renderer_test PRIVATE spode_gpu spode_core spode_warnings)

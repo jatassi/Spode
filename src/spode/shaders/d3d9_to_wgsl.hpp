@@ -30,9 +30,15 @@ namespace spode::shaders {
 // - A pixel shader returns the color oC0 at @location(0).
 //
 // Where this differs from Direct3D 9, or rests on its documentation alone:
-// - A component of an output that the shader never writes is 0. Direct3D
-//   leaves it undefined, or fills (0, 0, 0, 1) for a texture coordinate
-//   before model 3.
+// - A component of an output that the shader never writes is 0, where
+//   Direct3D leaves it undefined. The exception is a texture coordinate of a
+//   vertex shader before model 3, which starts as (0, 0, 0, 1) as in Direct3D.
+// - mova rounds a value half way between two integers to the even one, and
+//   c[a0.x + n] past either end of the constants reads the nearest end.
+//   Direct3D says "round to nearest" and leaves the second undefined.
+// - Every vertex input is a vec4f. WebGPU does not hand an integer vertex
+//   format (Direct3D's UBYTE4, SHORT2, SHORT4) to a float input, so the
+//   caller has to convert such data.
 // - The colors a vertex shader before model 3 writes are clamped to 0..1,
 //   as Direct3D's documentation says of them.
 // - rcp of 0, rsq of 0, log of 0 and nrm of a zero vector give what WGSL
