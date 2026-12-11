@@ -66,7 +66,7 @@ class Reader {
     std::uint32_t value = 0;
     if (!all_digits(text) || (text.size() > 1 && text[0] == '0') ||
         std::from_chars(text.data(), text.data() + text.size(), value).ec != std::errc()) {
-      fail("\"" + std::string(text) + "\" is not a decimal number that fits 32 bits");
+      fail("\"" + std::string(text.substr(0, 40)) + "\" is not a decimal number that fits 32 bits");
     }
     return value;
   }
@@ -84,7 +84,7 @@ class Reader {
   }
   ModelNumber number() {
     const std::string_view text = until("<,");
-    if (!is_number(text)) fail("\"" + std::string(text) + "\" is not a number in a known form");
+    if (!is_number(text)) fail("\"" + std::string(text.substr(0, 40)) + "\" is not a number in a known form");
     return {std::string(text)};
   }
   ModelVector vector() {
@@ -190,6 +190,72 @@ ModelBlock read_block(Reader& in) {
   return block;
 }
 
+// Appends text to the model being written and checks what cannot be represented.
+struct Writer {
+  std::string out;
+  Writer& operator<<(std::string_view text) { return out += text, *this; }
+  Writer& operator<<(std::uint32_t value) { return out += std::to_string(value), *this; }
+  Writer& operator<<(const ModelNumber& value) {
+    if (!is_number(value.text)) throw std::invalid_argument("spore model: \"" + value.text + "\" is not a number in a known form");
+    return out += value.text, *this;
+  }
+  Writer& operator<<(const ModelVector& value) { return *this << value[0] << "," << value[1] << "," << value[2]; }
+  Writer& hex(std::uint32_t value) {
+    out += "0x";
+    for (int shift = 28; shift >= 0; shift -= 4) out.push_back(kHexDigits[(value >> shift) & 0xF]);
+    return *this;
+  }
+  void matrix(std::string_view name, const std::string& prefix, const ModelMatrix& value) {
+    *this << kLine4 << "<" << name << ">";
+    for (std::uint32_t i = 0; i < 3; ++i) {
+      *this << kLine5 << "<" << prefix << "row" << i << ">" << value[i] << "</" << prefix << "row" << i << ">";
+    }
+    *this << kLine4 << "</" << name << ">";
+  }
+};
+
+void write_block(Writer& w, const ModelBlock& block) {
+  w << kLine2 << "<blockref>" << kLine3 << "<blockid>";
+  w.hex(block.group) << ", ";
+  w.hex(block.instance) << "</blockid>" << kLine3 << "<transform>";
+  if (block.limb) {
+    w << kLine4 << "<limbtype>" << block.limb->type << "</limbtype>";
+    w << kLine4 << "<musclescale>" << block.limb->muscle_scale << "</musclescale>";
+  }
+  if (block.base_muscle_scale) w << kLine4 << "<basemusclescale>" << *block.base_muscle_scale << "</basemusclescale>";
+  w << kLine4 << "<scale>" << block.scale << "</scale>" << kLine4 << "<position>" << block.position << "</position>";
+  w << kLine4 << "<triangledirection>" << block.triangle_direction << "</triangledirection>";
+  w << kLine4 << "<trianglepickorigin>" << block.triangle_pick_origin << "</trianglepickorigin>";
+  w.matrix("orientation", "", block.orientation);
+  if (block.user_orientation) w.matrix("userorientation", "userorientation_", *block.user_orientation);
+  w << kLine3 << "</transform>" << kLine3 << "<snapped>" << (block.snapped ? "true" : "false") << "</snapped>";
+  if (!block.paints.empty()) {
+    w << kLine3 << "<paintlist count=\"" << static_cast<std::uint32_t>(block.paints.size()) << "\">";
+    for (const ModelPaint& paint : block.paints) {
+      w << kLine4 << "<paint>" << kLine5 << "<paintregion>";
+      w.hex(paint.region) << "</paintregion>" << kLine5 << "<paintid>";
+      w.hex(paint.id) << "</paintid>" << kLine5 << "<color1>" << paint.color1 << "</color1>";
+      w << kLine5 << "<color2>" << paint.color2 << "</color2>" << kLine4 << "</paint>";
+    }
+    w << kLine3 << "</paintlist>";
+  }
+  if (!block.children.empty()) {
+    w << kLine3 << "<childlist count=\"" << static_cast<std::uint32_t>(block.children.size()) << "\">";
+    for (const std::uint32_t child : block.children) w << kLine4 << "<childid>" << child << "</childid>";
+    w << kLine3 << "</childlist>";
+  }
+  if (block.symmetric) w << kLine3 << "<symmetric>" << *block.symmetric << "</symmetric>";
+  if (!block.handles.empty()) {
+    w << kLine3 << "<handles count=\"" << static_cast<std::uint32_t>(block.handles.size()) << "\">";
+    for (const ModelHandle& handle : block.handles) {
+      w << kLine4 << "<weight channel=\"";
+      w.hex(handle.channel) << "\">" << handle.weight << "</weight>";
+    }
+    w << kLine3 << "</handles>";
+  }
+  w << kLine2 << "</blockref>";
+}
+
 }  // namespace
 
 float ModelNumber::value() const {
@@ -226,6 +292,36 @@ SporeModel read_spore_model(std::span<const std::uint8_t> xml) {
   in.expect("\r\n  </blocks></sporemodel>");
   if (!in.at_end()) throw FormatError("spore model: there is text after the model");
   return model;
+}
+
+std::vector<std::uint8_t> write_spore_model(const SporeModel& model) {
+  if (model.format_version != 16) throw std::invalid_argument("spore model: the format version must be 16");
+  if (model.blocks.empty()) throw std::invalid_argument("spore model: a model with no blocks is not supported");
+  Writer w;
+  w << "<?xml version=\"1.0\" encoding=\"UTF-8\"?><sporemodel>" << kLine1 << "<formatversion>16</formatversion>";
+  w << kLine1 << "<properties>" << kLine2 << "<modeltype>";
+  w.hex(model.model_type) << "</modeltype>";
+  if (model.skin) {
+    for (std::uint32_t i = 0; i < 3; ++i) {
+      w << kLine2 << "<skineffect" << i + 1 << ">";
+      w.hex(model.skin->effects[i]) << "</skineffect" << i + 1 << ">";
+    }
+    for (std::uint32_t i = 0; i < 3; ++i) {
+      w << kLine2 << "<skineffectseed" << i + 1 << ">" << model.skin->seeds[i] << "</skineffectseed" << i + 1 << ">";
+    }
+    for (std::uint32_t i = 0; i < 3; ++i) {
+      w << kLine2 << "<skincolor" << i + 1 << ">" << model.skin->colors[i] << "</skincolor" << i + 1 << ">";
+    }
+  }
+  if (model.required_pack) {
+    w << kLine2 << "<requiredpack>";
+    w.hex(*model.required_pack) << "</requiredpack>";
+  }
+  w << kLine2 << "<zcorpscore>" << model.zcorp_score << "</zcorpscore>" << kLine1 << "</properties>";
+  w << kLine1 << "<blocks count=\"" << static_cast<std::uint32_t>(model.blocks.size()) << "\">";
+  for (const ModelBlock& block : model.blocks) write_block(w, block);
+  w << kLine1 << "</blocks></sporemodel>";
+  return std::vector<std::uint8_t>(w.out.begin(), w.out.end());
 }
 
 }  // namespace spode::formats
