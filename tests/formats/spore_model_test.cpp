@@ -14,8 +14,9 @@ using Bytes = std::vector<std::uint8_t>;
 
 namespace {
 
-// A made-up model with two blocks. The first has every optional element and the second has none. Lines
-// end with "\n" here and with "\r\n" in the model.
+// A model written for this test, with two blocks. The first has every optional element and the second has
+// none. Some of its 32-bit IDs are ones the game's models use; the placement is invented. Lines end with
+// "\n" here and with "\r\n" in the model.
 constexpr std::string_view kSample = R"(<?xml version="1.0" encoding="UTF-8"?><sporemodel>
   <formatversion>16</formatversion>
   <properties>
@@ -107,7 +108,7 @@ Bytes changed(std::string_view from, std::string_view to) {
 
 ModelVector vec(const char* x, const char* y, const char* z) { return {ModelNumber{x}, ModelNumber{y}, ModelNumber{z}}; }
 
-void test_read() {
+void test_read_and_write() {
   const SporeModel model = read_spore_model(bytes(sample()));
   CHECK(model.format_version == 16 && model.model_type == 0x9EA3031A && model.zcorp_score == 40);
   CHECK(model.required_pack == 1u);
@@ -134,6 +135,15 @@ void test_read() {
   CHECK(bare.group == 0 && bare.instance == 0xFFFFFFFF && bare.scale.text == "1" && !bare.snapped);
   CHECK(!bare.limb && !bare.base_muscle_scale && !bare.user_orientation && !bare.symmetric);
   CHECK(bare.paints.empty() && bare.children.empty() && bare.handles.empty());
+
+  CHECK(write_spore_model(model) == bytes(sample()));
+
+  // Without the optional properties.
+  SporeModel plain = model;
+  plain.skin.reset();
+  plain.required_pack.reset();
+  const Bytes written = write_spore_model(plain);
+  CHECK(written.size() < sample().size() && read_spore_model(written) == plain);
 }
 
 void test_number_values() {
@@ -174,11 +184,27 @@ void test_read_rejects_other_text() {
   CHECK_THROWS(read_spore_model(changed("<paintlist count=\"1\">\r\n" + paints, "<paintlist count=\"0\">\r\n")), FormatError);
 }
 
+void test_write_rejects_unrepresentable_models() {
+  const SporeModel model = read_spore_model(bytes(sample()));
+  SporeModel other = model;
+  other.format_version = 15;
+  CHECK_THROWS(write_spore_model(other), std::invalid_argument);
+  other = model;
+  other.blocks.clear();
+  CHECK_THROWS(write_spore_model(other), std::invalid_argument);
+  other = model;
+  other.blocks[1].scale.text = "1.0e3";
+  CHECK_THROWS(write_spore_model(other), std::invalid_argument);
+  other.blocks[1].scale.text = "2.5";
+  CHECK(read_spore_model(write_spore_model(other)) == other);
+}
+
 }  // namespace
 
 int main() {
-  test_read();
+  test_read_and_write();
   test_number_values();
   test_read_rejects_other_text();
+  test_write_rejects_unrepresentable_models();
   return check_result();
 }

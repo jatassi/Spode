@@ -25,10 +25,13 @@ namespace spode::formats {
 // A number as the file writes it, such as "0", "-0.337595", "1.000000" or
 // "1.19247e-8". The text is kept because the rule the game uses to write a
 // number is not known: it is neither the shortest text nor a fixed number of
-// digits.
+// digits. So a number that
+// was read is written back as it was, and a new number may be written in any
+// accepted form, though not necessarily in the one the game would choose.
 struct ModelNumber {
   // Digits, optionally with a leading "-", a fraction after a ".", and an
-  // exponent of the form "e-" and digits. The models hold no other form.
+  // exponent of the form "e-" and digits. The models hold no other form. The
+  // number must also fit a float: "1e-99" is refused.
   std::string text = "0";
   // The float nearest to the text. Whether the game reads the text to the
   // same float is not confirmed.
@@ -76,8 +79,9 @@ struct ModelBlock {
   ModelVector triangle_pick_origin;  // 0,0,0 in every model in the game's packages
   ModelMatrix orientation;
   std::optional<ModelMatrix> user_orientation;
-  // The rest of the block, in file order. A list that is empty is left out of
-  // the file; no model in the game's packages has a list with a count of 0.
+  // The rest of the block, in file order. The writer leaves an empty list out
+  // of the file. No model in the game's packages has a list with a count of
+  // 0, so how the game writes an empty list is not known.
   bool snapped = false;
   std::vector<ModelPaint> paints;       // paintlist
   // childlist and symmetric. Every value in the game's models is below the
@@ -109,11 +113,16 @@ struct SporeModel {
   bool operator==(const SporeModel&) const = default;
 };
 
-// Reads a model. It accepts only the one shape the game's models have and
-// throws FormatError for anything else: other elements, another order, other
-// white space, a count that does not match its list, a number in another
-// form. A model with no blocks is also refused, because no file shows how the
-// game writes one.
+// Reads a model. It accepts only what write_spore_model() reproduces byte for
+// byte and throws FormatError for anything else: other elements, another
+// order, other white space, a count that does not match its list, a number in
+// another form. A model with no blocks is also refused, because no file shows
+// how the game writes one.
 SporeModel read_spore_model(std::span<const std::uint8_t> xml);
+
+// Writes a model. Throws std::invalid_argument if it cannot be represented: a
+// format version other than 16, no blocks, or a number whose text is not in
+// the form ModelNumber describes.
+std::vector<std::uint8_t> write_spore_model(const SporeModel& model);
 
 }  // namespace spode::formats
