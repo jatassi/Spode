@@ -250,7 +250,7 @@ static void test_rejects_rule_breaks() {
     REJECTS(spliced(248, 248, slice(293, 308)), "records of a tick are out of order");  // IMAGE before FRAME
     REJECTS(spliced(294, 302, {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}), "truncated record");
     // 2007567422 x 3062868337 pixels is 2^64 + 26 bytes, which wraps to 26.
-    REJECTS(spliced(294, 302, {0x3E, 0x08, 0xA9, 0x77, 0xF1, 0x9F, 0x8F, 0xB6}), "truncated record");
+    REJECTS(spliced(294, 302, {0x3E, 0x0C, 0xA9, 0x77, 0x71, 0xA9, 0x8F, 0xB6}), "truncated record");
     REJECTS(spliced(309, 313, {0xFF, 0xFF, 0xFF, 0xFF}), "truncated record");
     REJECTS(spliced(309, 313, {0, 0, 0, 0}), "empty AUDIO record");
     REJECTS(spliced(339, 340, {3}), "END tick_count does not match");
