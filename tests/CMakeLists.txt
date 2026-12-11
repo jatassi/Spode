@@ -135,6 +135,28 @@ foreach(case cut long group)
     # The "." after "failed" stands for a semicolon, which would split the expression into a list.
     "^FAIL  a.package: 3 .smt files, 1 failed. first failure: ${smt_${case}_report}\n\npackages: 1, .smt files: 3, byte-identical after rewrite: 2\n.*RESULT: fail\n$")
 endforeach()
+# Extraction that cannot be done in full fails the run: a second package whose files would land on the
+# first one's (each test has an output folder of its own, emptied first), and an output folder that cannot be
+# made. Neither report may show where the output folder is.
+set(smt_twice ${CMAKE_CURRENT_BINARY_DIR}/smt-extracted-twice)
+add_test(NAME smt_extract_clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${smt_extracted} ${smt_twice} ${smt_twice}-report)
+set_tests_properties(smt_extract_clean PROPERTIES FIXTURES_SETUP smt_clean)
+set_tests_properties(smt_roundtrip_good PROPERTIES FIXTURES_REQUIRED "sample_packages;smt_clean")
+set(smt_collide_args ${sample_packages}/smt-good ${sample_packages}/smt-good-twin)
+set(smt_collide_report "^ok    sub/a.package: 3 .smt files\nFAIL  sub_a.package: 3 .smt files, 1 failed. first failure: group 0x40212004, instance 0x3, the output folder already holds standard-0-abcdef01-2.vso\n\n.*\nextracted: 4 files\nRESULT: fail\n$")
+set(smt_blocked_args ${sample_packages}/smt-good)
+set(smt_collide_folder ${smt_twice})
+set(smt_blocked_folder ${sample_packages}/smt-not-a-folder/out)
+set(smt_blocked_report "^FAIL  sub/a.package: 3 .smt files, 1 failed. first failure: group 0x40212004, instance 0x3, the output folder: [A-Za-z ]+\n\n.*\nextracted: 0 files\nRESULT: fail\n$")
+foreach(case collide blocked)
+  add_test(NAME smt_extract_${case} COMMAND spode-smt-roundtrip --extract ${smt_${case}_folder} ${smt_${case}_args})
+  set_tests_properties(smt_extract_${case} PROPERTIES FIXTURES_REQUIRED "sample_packages;smt_clean" WILL_FAIL TRUE)
+  add_test(NAME smt_extract_${case}_report COMMAND spode-smt-roundtrip --extract ${smt_${case}_folder}-report ${smt_${case}_args})
+  set_tests_properties(smt_extract_${case}_report PROPERTIES FIXTURES_REQUIRED "sample_packages;smt_clean"
+    PASS_REGULAR_EXPRESSION "${smt_${case}_report}")
+endforeach()
+add_test(NAME smt_roundtrip_garbage_exit_code COMMAND spode-smt-roundtrip ${sample_packages}/garbage)
+set_tests_properties(smt_roundtrip_garbage_exit_code PROPERTIES FIXTURES_REQUIRED sample_packages WILL_FAIL TRUE)
 add_test(NAME smt_roundtrip_none COMMAND spode-smt-roundtrip ${sample_packages}/good)
 set_tests_properties(smt_roundtrip_none PROPERTIES FIXTURES_REQUIRED sample_packages PASS_REGULAR_EXPRESSION
   "^\npackages: 3, .smt files: 0, .*no .smt files found\n$")

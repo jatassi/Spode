@@ -241,5 +241,9 @@ int main(int argc, char** argv) {
   long_shaders.push_back(0);
   save("smt-long/a.package", build_smt(long_shaders, kSmtMaterialLinksGroup));
   save("smt-group/a.package", build_smt(shader_file, 0x40212009));
+  // For the extraction's failures: a package whose folder of extracted files gets the same name as the
+  // good package's, and a file where the tool would make its output folder.
+  save("smt-good-twin/sub_a.package", build_smt(shader_file, kSmtMaterialLinksGroup));
+  save("smt-not-a-folder", "a file");
   return 0;
 }

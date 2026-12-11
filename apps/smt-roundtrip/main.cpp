@@ -6,7 +6,8 @@
 // names are printed, never the directories they were found in.
 //
 // The bytecode is the game's, so the folder given to --extract must be
-// outside this repository.
+// outside this repository. Extraction never overwrites a file: start with an
+// empty folder. A file that cannot be written fails the run.
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -55,9 +56,13 @@ void take_bytecode(const Bytes& bytecode, const fs::path& folder, const std::str
   totals.bytecode_bytes += bytecode.size();
   totals.distinct.emplace(bytecode.begin(), bytecode.end());
   if (folder.empty()) return;
+  // Nothing is overwritten: a file already there is from an earlier run, or from another package or
+  // shader whose name comes out the same, and either way the folder would not hold what this run reports.
   fs::create_directories(folder);
+  if (fs::exists(folder / name)) throw std::runtime_error("the output folder already holds " + name);
   std::ofstream out(folder / name, std::ios::binary);
   out.write(reinterpret_cast<const char*>(bytecode.data()), static_cast<std::streamsize>(bytecode.size()));
+  out.close();
   if (!out) throw std::runtime_error("cannot write " + name);
   ++totals.extracted;
 }
@@ -127,9 +132,11 @@ bool check_package(const fs::path& path, const std::string& name, const fs::path
         check_file(entry, read_resource(in, entry), folder, totals);
       } catch (const std::exception& error) {
         if (++failed == 1) {
+          // A file system error's own text names the path, which must not be printed.
+          const auto* file_system = dynamic_cast<const fs::filesystem_error*>(&error);
           std::ostringstream first;
           first << "first failure: group 0x" << std::hex << entry.key.group << ", instance 0x" << entry.key.instance << ", "
-                << error.what();
+                << (file_system ? "the output folder: " + file_system->code().message() : std::string(error.what()));
           problem = first.str();
         }
       }
@@ -166,7 +173,8 @@ int main(int argc, char** argv) {
   if (first >= argc) {
     std::cerr << "usage: spode-smt-roundtrip [--extract <folder>] <package or directory>...\n"
                  "Directories are searched for *.package files. --extract writes each shader's\n"
-                 "bytecode under the folder, which must be outside this repository.\n";
+                 "bytecode under the folder, which must be outside this repository and must\n"
+                 "not already hold the files.\n";
     return 2;
   }
   Totals totals;
