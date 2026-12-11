@@ -6,7 +6,7 @@ usage: build-db.py <tables folder> <out.sqlite> [--exe <SporeApp.exe>]
 The database is derived from the game executable. Keep it out of the public repository.
 Addresses are stored as integers. --exe records the executable's SHA-256 in the meta table.
 """
-import csv, hashlib, os, sqlite3, sys
+import argparse, csv, hashlib, os, sqlite3
 
 SCHEMA = """
 create table meta (key text primary key, value text);
@@ -50,18 +50,22 @@ def load(db, folder, table):
     return len(rows)
 
 def main():
-    args = [a for a in sys.argv[1:] if a != "--exe"]
-    if len(args) < 2:
-        raise SystemExit(__doc__)
-    folder, out = args[0], args[1]
+    parser = argparse.ArgumentParser(description="Builds the private SQLite work-graph database.")
+    parser.add_argument("tables", help="folder of tables written by ExportTables.java")
+    parser.add_argument("out", help="the SQLite file to write; an existing one is replaced")
+    parser.add_argument("--exe", help="the executable, to record its SHA-256")
+    args = parser.parse_args()
+    folder, out = args.tables, args.out
+    if not out.lower().endswith((".sqlite", ".db")):
+        parser.error("the output file must end in .sqlite or .db")   # never replace anything else
     if os.path.exists(out):
         os.remove(out)
     db = sqlite3.connect(out)
     db.executescript(SCHEMA)
     for table in ("functions", "calls", "import_calls", "classes", "bases", "vtables", "vtable_slots"):
         db.execute("insert into meta values (?, ?)", (f"rows.{table}", str(load(db, folder, table))))
-    if "--exe" in sys.argv and len(args) > 2:
-        with open(args[2], "rb") as f:
+    if args.exe:
+        with open(args.exe, "rb") as f:
             db.execute("insert into meta values ('exe.sha256', ?)", (hashlib.sha256(f.read()).hexdigest(),))
     db.commit()
     for key, value in db.execute("select key, value from meta order by key"):

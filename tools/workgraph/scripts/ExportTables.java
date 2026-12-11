@@ -264,7 +264,7 @@ public class ExportTables extends GhidraScript {
                         + "\t" + (m == null ? "" : Long.toString(u32(locator + 4))) + "\t" + n + "\t" + kind);
                     tables++;
                     slots += n;
-                    first += 4L * (n - 1);
+                    if (n > 1) first += 4L * (n - 1);   // n is 0 when a typed table's first slot is not relocated
                     if (m == null) continue;
                     if (hierarchiesDone.add(type)) {
                         long count = u32(hierarchy + 8), array = u32(hierarchy + 12);
