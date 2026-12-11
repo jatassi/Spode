@@ -23,6 +23,13 @@ else()
   message(WARNING "Python 3 or git not found: the guard test is not registered")
 endif()
 
+# The creator work list's rules, on a hand-made graph (the real graph is private).
+if(Python3_FOUND)
+  add_test(NAME creator_list_rules
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/workgraph/test_creator_list.py
+                   ${PROJECT_SOURCE_DIR}/tools/workgraph/creator-list.py)
+endif()
+
 add_executable(spode_compare_buffer_test formats/compare_buffer_test.cpp)
 target_include_directories(spode_compare_buffer_test PRIVATE ${PROJECT_SOURCE_DIR}/apps/dbpf-roundtrip)
 target_link_libraries(spode_compare_buffer_test PRIVATE spode_warnings)
