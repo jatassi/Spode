@@ -7,9 +7,13 @@
 #        D3D9_HASH=1 writes a per-frame hash log, frames.log, with harness/d3d9hash built into
 #        SporebinEP1; add CALLS=<first>-<last> for a per-call log of those frames. With
 #        NULL_D3D9=1 as well, harness/nulld3d9 goes into SporebinEP1/null instead.
+#        ROUTE=<script> for record: sourced once the creator is open, to work inside it. It
+#        can call click X Y, hover X Y, drag X1 Y1 X2 Y2, key <xdotool keys>, text <string>,
+#        ticks N (wait for N more game ticks) and shot <name>. Positions are in the window.
+#        "$USERDIR/$CREATIONS" is the folder of saved creations. Routes are in routes/.
 # The game rewrites its saved data on every run and starts differently for it. A recording
 # keeps a copy of the data it started from in <tape file>.userdata.tar, and a replay puts that
-# copy back first.
+# copy back first. The copy holds the game's data folder and its folder of saved creations.
 # A replay leaves the game running at the end; stop it with `wineserver -k`.
 # Needs harness/shim built into SporebinEP1 as dinput8.dll (harness/shim/README.md).
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -31,15 +35,22 @@ export WINEDEBUG="${WINEDEBUG:-err+all,fixme-all}" WINEDLLOVERRIDES="mscoree,msh
 export SPODE_SHIM="$MODE" SPODE_TAPE="$(winepath -w "$TAPE")" SPODE_SHIM_LOG="$(winepath -w "$OUT/shim.log")"
 [ -z "$TSC_SITES" ] || [ -r "$TSC_SITES" ] || { echo "cannot read $TSC_SITES"; exit 1; }
 [ -n "$ADDRS" ] && export ADDRS="$(cd "$(dirname "$ADDRS")" && pwd)/$(basename "$ADDRS")"
+[ -z "$ROUTE" ] || [ -r "$ROUTE" ] || { echo "cannot read $ROUTE"; exit 1; }
+[ -n "$ROUTE" ] && ROUTE="$(cd "$(dirname "$ROUTE")" && pwd)/$(basename "$ROUTE")"
 [ -n "$TSC_SITES" ] && export SPODE_SHIM_TSC_SITES="$(winepath -w "$TSC_SITES")"
 [ -n "$FAST" ] && export SPODE_SHIM_FAST=1
 cd "$GAME_DIR/SporebinEP1" || exit 1
 wineserver -k 2>/dev/null; sleep 1
-DATA="$WINEPREFIX/drive_c/users/$(id -un)/AppData/Roaming/Spore"
+USERDIR="$WINEPREFIX/drive_c/users/$(id -un)"
+DATA="AppData/Roaming/Spore"; CREATIONS="Documents/My Spore Creations"
 if [ "$MODE" = record ]; then
-  mkdir -p "$DATA" && tar -C "$DATA" -cf "$TAPE.userdata.tar" .
+  mkdir -p "$USERDIR/$DATA" "$USERDIR/$CREATIONS" && tar -C "$USERDIR" -cf "$TAPE.userdata.tar" "$DATA" "$CREATIONS" ||
+    { echo "could not save the game's data to $TAPE.userdata.tar"; exit 1; }
 elif [ -r "$TAPE.userdata.tar" ]; then
-  rm -rf "$DATA" && mkdir -p "$DATA" && tar -C "$DATA" -xpf "$TAPE.userdata.tar"
+  tar -tf "$TAPE.userdata.tar" "$DATA" >/dev/null 2>&1 ||
+    { echo "$TAPE.userdata.tar cannot be read or has no $DATA folder (an older tape.sh made it without)"; exit 1; }
+  rm -rf "$USERDIR/$DATA" "$USERDIR/$CREATIONS" && tar -C "$USERDIR" -xpf "$TAPE.userdata.tar" ||
+    { echo "could not put back the game's data from $TAPE.userdata.tar"; exit 1; }
 else
   echo "no $TAPE.userdata.tar: the game starts from the data its last run left, and replays may differ"
 fi
@@ -54,12 +65,23 @@ done
 shot() { import -window "$W" "$OUT/$1.png"; }
 if [ "$MODE" = record ]; then
   geo() { eval "$(xdotool getwindowgeometry --shell "$W")"; OX=$X; OY=$Y; }
-  click() {
+  hover() {
     geo
     xdotool mousemove $((OX + $1 - 6)) $((OY + $2 - 3)); sleep 0.3
     xdotool mousemove $((OX + $1)) $((OY + $2)); sleep 0.5
-    xdotool mousedown 1; sleep 0.2; xdotool mouseup 1
   }
+  click() { hover "$1" "$2"; xdotool mousedown 1; sleep 0.2; xdotool mouseup 1; }
+  drag() {  # press, move in 12 steps so the game sees the path, release
+    hover "$1" "$2"; xdotool mousedown 1; sleep 0.3
+    for i in $(seq 12); do
+      xdotool mousemove $((OX + $1 + ($3 - $1) * i / 12)) $((OY + $2 + ($4 - $2) * i / 12)); sleep 0.1
+    done
+    sleep 0.3; xdotool mouseup 1
+  }
+  key() { xdotool key --delay 120 "$@"; }
+  text() { xdotool type --delay 120 "$1"; }
+  tick() { grep -c "^tick" "$OUT/shim.log"; }
+  ticks() { local end=$(($(tick) + $1)); while [ "$(tick)" -lt "$end" ]; do sleep 0.2; done; }
   # The same route as boot-creator.sh.
   sleep $((4 * S)); click 640 360; xdotool key Escape
   sleep $((22 * S))
@@ -71,7 +93,12 @@ if [ "$MODE" = record ]; then
   sleep 0.5; xdotool mousedown 1; sleep 0.2; xdotool mouseup 1
   sleep $((2 * S)); shot chooser
   click 971 357
-  sleep $((30 * S)); shot end
+  sleep $((30 * S))
+  if [ -n "$ROUTE" ]; then
+    echo "the route began after tick $(tick)"
+    shot creator; . "$ROUTE" || { echo "the route failed"; exit 1; }
+  fi
+  shot end
   [ -n "$ADDRS" ] && ADDRS="$ADDRS" python3 "$HERE/gamemem.py" info
   touch "$TAPE.stop"   # the shim writes the tape and ends the game
   for _ in $(seq 30); do [ -s "$TAPE" ] && break; sleep 1; done
