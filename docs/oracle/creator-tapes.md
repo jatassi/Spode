@@ -115,7 +115,10 @@ the game now passes the same words in every run. Checked two ways:
 - **Only the device has a fixed address.** Textures, buffers, surfaces and shaders are still
   Wine's objects in the process heap. If the game passes one of their addresses on as data, in
   a leftover word as here, replays can differ again in the call hash. None of the 18 replays
-  with the stand-in did.
+  with the stand-in did. The real device's address is also still on the stack, below the
+  game's arguments, where the stand-in's own call pushed it.
+- **Which of the two causes moved the device in replay 4 of the first round is not known.**
+  Its folder name was as long as the others', which leaves Wine's startup.
 - **Logs made with the stand-in do not compare with earlier ones** in the frames where the
   game passes leftover stack words on: the device's address in them is another, and the
   stand-in's methods put Direct3D's own use of the stack a little deeper.
