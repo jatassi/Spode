@@ -463,6 +463,66 @@ template <class R, class... A, R (WINAPI Dev::*M)(A...)> struct Hook<M> {
     X(GetPixelShaderConstantI) X(SetPixelShaderConstantB) X(GetPixelShaderConstantB) X(DrawRectPatch) X(DrawTriPatch) \
     X(DeletePatch) X(CreateQuery)
 
+// ---- the device's address ------------------------------------------------------------------
+// The game gets a stand-in for the device, at an address that is the same in every run: an
+// object whose every method calls the real device's. The real device's address is not the same
+// in every run, and the game hands it back to Direct3D: every call it makes leaves the address
+// on its stack, and at times it passes such leftover words on as part of a shader constant
+// (docs/oracle/creator-tapes.md). A stand-in's method makes a call of its own, so the words
+// the game pushed stay as they are. NO_TAIL_CALL keeps the compiler from turning that call into
+// a jump, which would put the real address over the stand-in's in the game's arguments.
+#define NO_TAIL_CALL [[gnu::optimize("no-optimize-sibling-calls")]]
+
+constexpr std::uintptr_t kStandInAt = 0x5d390000;   // free in every run measured
+constexpr unsigned kStandIns = 256, kMethods = 119;
+struct StandIn {
+    void** vtable;
+    Dev* real;
+};
+Dev* real_of(void* self) { return static_cast<StandIn*>(self)->real; }
+
+template <auto M> struct Forward;
+template <class R, class... A, R (WINAPI Dev::*M)(A...)> struct Forward<M> {
+    NO_TAIL_CALL static R WINAPI thunk(Dev* self, A... a) { return (real_of(self)->*M)(a...); }
+};
+NO_TAIL_CALL HRESULT WINAPI forward_QueryInterface(Dev* self, REFIID iid, void** out) { return real_of(self)->QueryInterface(iid, out); }
+NO_TAIL_CALL ULONG WINAPI forward_AddRef(Dev* self) { return real_of(self)->AddRef(); }
+NO_TAIL_CALL ULONG WINAPI forward_Release(Dev* self) { return real_of(self)->Release(); }   // the stand-in itself is never freed
+
+template <class C, class R, class... A> unsigned slot_of(R (WINAPI C::*method)(A...)) {
+    std::uintptr_t raw[2];   // as in install()
+    std::memcpy(raw, &method, sizeof raw);
+    return (raw[0] - 1) / sizeof(void*);
+}
+
+Dev* stand_in(Dev* real) {
+    static void* vtable[kMethods];
+    static StandIn* page = nullptr;
+    static unsigned made = 0;
+    if (!page) {
+        vtable[0] = reinterpret_cast<void*>(forward_QueryInterface);
+        vtable[1] = reinterpret_cast<void*>(forward_AddRef);
+        vtable[2] = reinterpret_cast<void*>(forward_Release);
+#define X(method) vtable[slot_of(&Dev::method)] = reinterpret_cast<void*>(Forward<&Dev::method>::thunk);
+        DEVICE_METHODS(X)
+#undef X
+        for (void* entry : vtable)
+            if (!entry) return real;   // DEVICE_METHODS lacks a method
+        void* at = VirtualAlloc(reinterpret_cast<void*>(kStandInAt), 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        if (!at) {
+            std::fprintf(g_log, "# the device's stand-in is not at its fixed address\n");
+            at = VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        }
+        if (!at) return real;
+        page = static_cast<StandIn*>(at);
+    }
+    static_assert(kStandIns * sizeof(StandIn) <= 4096);
+    if (made == kStandIns) return real;
+    StandIn* object = page + made++;
+    *object = {vtable, real};
+    return reinterpret_cast<Dev*>(object);
+}
+
 HRESULT (WINAPI* real_CreateDevice)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, Dev**) = nullptr;
 HRESULT WINAPI my_CreateDevice(IDirect3D9* self, UINT adapter, D3DDEVTYPE type, HWND window, DWORD flags,
                                D3DPRESENT_PARAMETERS* pp, Dev** out) {
@@ -474,6 +534,7 @@ HRESULT WINAPI my_CreateDevice(IDirect3D9* self, UINT adapter, D3DDEVTYPE type, 
 #define X(method) Hook<&Dev::method>::name = #method; install(*out, &Dev::method, Hook<&Dev::method>::thunk, Hook<&Dev::method>::real);
     DEVICE_METHODS(X)
 #undef X
+    *out = stand_in(*out);
     return result;
 }
 
